@@ -126,6 +126,21 @@ final class MapUpdater {
         outerWaiting = false;
     }
 
+    /** 前の tick の対象の一覧。同じ位置・半径なら作り直さない (塗り直しの間、毎 tick 並べ替えない。P-45)。 */
+    private List<Target> cachedTargets = List.of();
+    private double cachedX = Double.NaN, cachedZ = Double.NaN;
+    private int cachedRadius = -1;
+
+    private List<Target> targetsInRange(double x, double z, int radius) {
+        if (x != cachedX || z != cachedZ || radius != cachedRadius) {
+            cachedTargets = ScanJob.targetsInRange(x, z, radius);
+            cachedX = x;
+            cachedZ = z;
+            cachedRadius = radius;
+        }
+        return cachedTargets;
+    }
+
     void tick(Minecraft client, MapStore store) {
         if (innerRemaining == 0 && outerWaiting) {
             return; // きっかけ待ち
@@ -140,7 +155,7 @@ final class MapUpdater {
         // バニラと同じ更新半径 (MapItem#update の radius をブロックに直したもの)
         int radius = level.dimensionType().hasCeiling() ? 64 : 128;
         if (innerRemaining != 0) {
-            List<Target> targets = ScanJob.targetsInRange(player.getX(), player.getZ(), radius);
+            List<Target> targets = targetsInRange(player.getX(), player.getZ(), radius);
             if (innerRemaining == INNER_RECOMPUTE) {
                 // バニラの更新は 1 回で 16 列に 1 列なので、升目ごとに 16 回で全体を 1 度塗り終える
                 innerRemaining = targets.size() * FULL_PASS_CALLS;

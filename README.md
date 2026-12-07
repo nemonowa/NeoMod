@@ -10,7 +10,7 @@
 *Modification of NeoWorld.*
 
 ![Minecraft](https://img.shields.io/badge/Minecraft-26.3-62b47a)
-![Loader](https://img.shields.io/badge/loader-Fabric%20%2F%20Forge-dbd0b4)
+![Loader](https://img.shields.io/badge/loader-Neo%20%2F%20Fabric%20%2F%20Forge-dbd0b4)
 ![Java](https://img.shields.io/badge/Java-25-b07219)
 
 </div>
@@ -19,7 +19,7 @@
 
 ## ❱ 導入【Introduction】
 
-1. Fabric Loader（または Forge）を入れた Minecraft 26.3 を用意する（Fabric が基本。Forge は Mod の一覧画面・同梱パック・配布ワールドだけの互換対応）
+1. Mod Loaderの[NeoClient](https://github.com/nemonowa/.Neo-Client)やFabric、Forgeを入れた Minecraft 26.3 を用意する（Forgeは互換代替）
 2. `neomod.jar` を `.minecraft/mods/` に置く
 3. 起動して、タイトル画面の「Mods」から設定を開く
 
@@ -40,6 +40,7 @@
 | 🎬 AFK シネマティック | ON | 3 分操作しないと、映画のような視点で自分を映す (放置時間は設定のスライダーで 10 秒〜10 分。0 でオフ) |
 | 🧟 騎乗表示の修正 | ON | mobの騎乗時の表示を、旧版に戻す（シングルプレイ・LAN のホストのとき。サーバーでは、サーバーにも入れたときだけ） |
 | 🔊 サウンドブラウザ | ON | クリエイティブ画面で、ゲームの音を探して試聴する |
+| 🎵 音楽 | OFF | クリエイティブ / インベントリの右側面の「音楽」タブで、YouTube のリンクや検索から曲を選んで流す (曲は既定のブラウザで開いたページで流れる) |
 | ✨ エンチャントの効果 | OFF | エンチャントの数値の効果を説明に出す |
 | 🧱 スポナー情報 | OFF | 近くのスポナーを光らせ、検知距離と中身を表示する（管理者のみ。検知距離の表示はキーでも切り替えられる） |
 | ✅ クリック数を省略 | ON | 本・チャットのコマンドやリンクを、確認なしで開ける |
@@ -80,7 +81,7 @@ Mod の一覧と設定の画面に、ズーム・ワールドマップ・3D ス�
 ```text
 Mod      : NeoMods
 Version  : 26.3
-Loader   : Fabric / Forge（Forge は Mod の一覧画面だけ。Fabric API は不要）
+Loader   : NeoClient / Fabric / Forge（Forgeは互換代替。Fabric API は不要）
 Requires : Minecraft 26.3 / Java 25
 Author   : argonaute_nemo
 ```

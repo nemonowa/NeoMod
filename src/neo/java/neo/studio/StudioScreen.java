@@ -282,13 +282,7 @@ public final class StudioScreen extends Screen {
 
     /** 文字列を幅に収める (入りきらないときは末尾を「…」)。 */
     static String clip(Font font, String text, int maxWidth) {
-        if (text == null) {
-            return "";
-        }
-        if (font.width(text) <= maxWidth) {
-            return text;
-        }
-        return font.plainSubstrByWidth(text, Math.max(0, maxWidth - font.width("…"))) + "…";
+        return neo.util.GuiDraw.clip(font, text, maxWidth);
     }
 
     /** パネルの上の見出し (暗い灰色)。 */

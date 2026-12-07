@@ -28,6 +28,9 @@ import org.joml.Vector3f;
  * 角で隣り合う別の面のボクセルは、つなぎ合わせていない (角にすき間が出ることがある)。
  */
 public final class SkinLayerMesh {
+    /** 作り直し不要と確定したメッシュの、キャッシュの鍵 (SkinLayers.Key)。同じ部位・同じスキンなら照合を省くのに使う。 */
+    Object cacheKey;
+
     /** バニラのモデルが前提にしているテクスチャの大きさ (64x64。HD スキンはこの倍数)。 */
     private static final int MODEL_TEXTURE_SIZE = 64;
     /** ボクセルがバニラのレイヤー面から内側 (体の側) へ張り出す量 (モデルのピクセル単位)。体に埋まる側なので見えない。 */

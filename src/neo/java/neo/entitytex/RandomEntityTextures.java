@@ -1,5 +1,6 @@
 package neo.entitytex;
 
+import neo.util.NameMatcher;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
@@ -9,7 +10,6 @@ import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
-import java.util.regex.Pattern;
 
 import neo.menu.config.ModManagerConfig;
 import neo.util.NameFile;
@@ -50,8 +50,25 @@ public final class RandomEntityTextures {
 
     private RandomEntityTextures() {}
 
+    /** 読み込み中のパックに optifine/random/ の物が 1 つでもあるか (null = まだ調べていない)。再読み込みで調べ直す。 */
+    private static volatile Boolean anyPack;
+
+    /**
+     * 差し替えの絵を置いたパックがあるか。無ければ、描くたびの名前・状態の写し (MixinEntityRendererRandomTexture) を省く (P-45)。
+     * 再読み込みの後に初めて呼ばれた時だけ、パックの中を 1 回調べる。描画のスレッドから呼ぶ。
+     */
+    public static boolean hasAnyPack() {
+        Boolean known = anyPack;
+        if (known == null) {
+            known = !Minecraft.getInstance().getResourceManager().listResources("optifine/random", id -> true).isEmpty();
+            anyPack = known;
+        }
+        return known;
+    }
+
     /** リソースの再読み込みの始まり (neo.mixin.MixinReloadableResourceManager)。 */
     public static void clear() {
+        anyPack = null;
         CACHE.clear();
         CHOICES.invalidateAll();
         EntityConditions.clear();
@@ -157,7 +174,7 @@ public final class RandomEntityTextures {
 
     private record Rule(int number, int[] indices, int[] weights, NameMatcher name, List<Predicate<EntityConditions>> conditions) {
         boolean matches(String customName, EntityConditions state) {
-            if (name != null && !name.matches(customName)) return false;
+            if (name != null && !name.matchesOrEmpty(customName)) return false;
             if (conditions.isEmpty()) return true;
             if (state == null) return false;
             for (Predicate<EntityConditions> c : conditions) {
@@ -244,36 +261,6 @@ public final class RandomEntityTextures {
                 }
             }
             return out.stream().mapToInt(Integer::intValue).toArray();
-        }
-    }
-
-    /** OptiFine の名前の条件 (完全一致・pattern:・ipattern:・regex:・iregex:、先頭の ! で否定)。名前の無い個体は「空の名前」として比べる。 */
-    record NameMatcher(Pattern pattern, String exact, boolean negate) {
-        static NameMatcher parse(String raw) {
-            String s = raw;
-            boolean negate = s.startsWith("!");
-            if (negate) s = s.substring(1);
-            if (s.startsWith("pattern:")) return new NameMatcher(wildcard(s.substring(8), 0), null, negate);
-            if (s.startsWith("ipattern:")) return new NameMatcher(wildcard(s.substring(9), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE), null, negate);
-            if (s.startsWith("regex:")) return new NameMatcher(Pattern.compile(s.substring(6)), null, negate);
-            if (s.startsWith("iregex:")) return new NameMatcher(Pattern.compile(s.substring(7), Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE), null, negate);
-            return new NameMatcher(null, s, negate);
-        }
-
-        boolean matches(String name) {
-            String n = name != null ? name : "";
-            boolean m = pattern != null ? pattern.matcher(n).matches() : exact.equals(n);
-            return m != negate;
-        }
-
-        private static Pattern wildcard(String glob, int flags) {
-            StringBuilder re = new StringBuilder();
-            for (char c : glob.toCharArray()) {
-                if (c == '*') re.append(".*");
-                else if (c == '?') re.append('.');
-                else re.append(Pattern.quote(String.valueOf(c)));
-            }
-            return Pattern.compile(re.toString(), flags);
         }
     }
 }

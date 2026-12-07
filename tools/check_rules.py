@@ -43,6 +43,7 @@ EXPECTED_DEFAULTS = {
     "random_entity_textures": True,
     "custom_item_textures": True,
     "hide_loading_screen": True,
+    "music": False,
 }
 # P-26: NeoData / バニラの保管以外でファイルを書いてよいクラス
 # ModsScreen: ユーザーがドロップした Mod の jar を mods フォルダへコピーする機能 (データの保存ではない)

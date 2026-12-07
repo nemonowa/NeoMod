@@ -159,6 +159,11 @@ public final class SkinLayers {
     }
 
     private static SkinLayerMesh meshFor(Identifier skin, Kind kind, boolean slim, SkinLayerPart part) {
+        // この部位が前のフレームと同じスキンの確定したメッシュを持っていれば、そのまま使う (毎フレームの割り当て・同期を省く。P-45)
+        SkinLayerMesh current = part.neoGetSkinLayer();
+        if (current != null && current.cacheKey instanceof Key k && k.slim() == slim && k.kind() == kind && k.skin().equals(skin)) {
+            return current;
+        }
         Key key = new Key(skin, slim, kind);
         long now = System.currentTimeMillis();
         synchronized (CACHE) {
@@ -169,6 +174,9 @@ public final class SkinLayers {
         }
 
         CachedMesh entry = create(skin, part, now);
+        if (entry.mesh() != null && entry.retryAtMillis() == 0) {
+            entry.mesh().cacheKey = key;
+        }
         synchronized (CACHE) {
             CACHE.put(key, entry);
         }

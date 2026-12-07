@@ -28,6 +28,11 @@ public final class StructureDiscovery {
     /** 参加者ごとの、最後に頼みに応えた時刻 (サーバーのスレッドだけが触る)。 */
     private static final Map<java.util.UUID, Long> LAST_REQUEST = new java.util.HashMap<>();
 
+    /** サーバーを止めた後に呼ぶ (MixinMinecraftServer)。tick 数は新しいワールドで 0 から数え直すので、前のワールドの時刻を残さない。 */
+    public static void onServerStopped() {
+        LAST_REQUEST.clear();
+    }
+
     private StructureDiscovery() {}
 
     /** サーバーのスレッドで実行: プレイヤーの周りのロード済みチャンクにある構造物のうち、範囲に近づいたものを集める。 */

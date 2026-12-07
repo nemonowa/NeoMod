@@ -29,7 +29,7 @@ public abstract class MixinTitleScreen {
     @Shadow
     protected abstract int getHorizontalPosition(int currentButton, int numberOfButtons, int buttonWidth);
 
-    @ModifyArg(at = @At(value = "INVOKE", target = "Lcom/mojang/realmsclient/gui/screens/RealmsNotificationsScreen;init(II)V"), method = "init", index = 1)
+    @ModifyArg(at = @At(value = "INVOKE", target = "Lcom/mojang/realmsclient/gui/screens/RealmsNotificationsScreen;init(II)V"), method = "init", index = 1, require = 1)
     private int adjustRealmsHeight(int height) {
         if (!ModManagerConfig.MODIFY_TITLE_SCREEN.getValue()) {
             return height; // タイトル画面を変えない設定のときはバニラのまま
@@ -43,7 +43,7 @@ public abstract class MixinTitleScreen {
 
     @Definition(id = "numberOfButtons", local = @Local(type = int.class, name = "numberOfButtons"))
     @Expression("numberOfButtons = ?")
-    @Inject(method = "init", at = @At(value = "MIXINEXTRAS:EXPRESSION", shift = At.Shift.AFTER))
+    @Inject(method = "init", at = @At(value = "MIXINEXTRAS:EXPRESSION", shift = At.Shift.AFTER), require = 1)
     private void adjustAmountOfIconButtons(CallbackInfo ci, @Local(name = "numberOfButtons") LocalIntRef numberOfButtons, @Share("addModManagerIconWidget") LocalBooleanRef addModManagerIconWidget) {
         if (ModManagerConfig.MODIFY_TITLE_SCREEN.getValue()) { // 設定画面を開くアイコンと Discord のアイコンは、Mods ボタンの形式に関係なく常に出す (アイコン 2 個ぶん)
             addModManagerIconWidget.set(true);
@@ -51,14 +51,14 @@ public abstract class MixinTitleScreen {
         }
     }
 
-    @WrapOperation(method = "init", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screens/TitleScreen;getHorizontalPosition(III)I"))
+    @WrapOperation(method = "init", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/screens/TitleScreen;getHorizontalPosition(III)I"), require = 1)
     private int replaceInlinedConstant(TitleScreen instance, int currentButton, int numberOfButtons, int buttonWidth, Operation<Integer> original, @Local(name = "numberOfButtons") int actualNumberOfButtons) {
         return original.call(instance, currentButton, actualNumberOfButtons, buttonWidth);
     }
 
     @Definition(id = "width", field = "Lnet/minecraft/client/gui/screens/TitleScreen;width:I")
     @Expression("this.width / 2 - 100")
-    @Inject(method = "init", at = @At(value = "MIXINEXTRAS:EXPRESSION", ordinal = 0))
+    @Inject(method = "init", at = @At(value = "MIXINEXTRAS:EXPRESSION", ordinal = 0), require = 1)
     private void addModManagerIconWidget(CallbackInfo ci, @Local(name = "currentButton") LocalIntRef currentButton, @Local(name = "topPos") int topPos, @Local(name = "numberOfButtons") int numberOfButtons, @Share("addModManagerIconWidget") LocalBooleanRef addModManagerIconWidget) {
         if (!addModManagerIconWidget.get()) return;
         currentButton.set(currentButton.get()+1);
@@ -76,7 +76,7 @@ public abstract class MixinTitleScreen {
         ));
     }
 
-    @WrapOperation(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/resources/language/I18n;get(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;"))
+    @WrapOperation(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/resources/language/I18n;get(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;"), require = 1)
     String modifyModdedVersionString(String id, Object[] args, Operation<String> original) {
         if (ModManagerConfig.MODIFY_TITLE_SCREEN.getValue()) { // Mod 数はタイトル画面にも出す (固定)
             String count = ModCount.getDisplayed();

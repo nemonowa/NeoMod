@@ -77,11 +77,25 @@ final class PackFiles {
         JsonElement example;
     }
 
-    static final Pattern PACK_NAME = Pattern.compile("[a-z0-9_.\\-]{1,64}");
+    /** パック名。「.」と「..」だけの名前は datapacks/ そのもの・その外を指すので通さない。 */
+    static final Pattern PACK_NAME = Pattern.compile("(?!\\.{1,2}$)[a-z0-9_.\\-]{1,64}");
     private static List<Kind> kinds;
     private static ResourceManager vanillaData;
     private static final Map<String, List<Entry>> LISTS = new ConcurrentHashMap<>();
     private static final Map<String, CompletableFuture<Index>> INDEXES = new ConcurrentHashMap<>();
+    /** LISTS / INDEXES を作った時の読み込み元 (シングルはサーバーの ResourceManager、マルチは "vanilla")。ワールドを替える・/reload で変わる。 */
+    private static Object cacheOwner;
+
+    /** 読み込み元が変わっていたら (別のワールドに入った・/reload した)、前の一覧と索引を捨てる。 */
+    private static synchronized void checkOwner() {
+        IntegratedServer server = Studio.server();
+        Object owner = server != null ? server.getResourceManager() : "vanilla";
+        if (owner != cacheOwner) {
+            LISTS.clear();
+            INDEXES.clear();
+            cacheOwner = owner;
+        }
+    }
 
     private PackFiles() {}
 
@@ -124,6 +138,7 @@ final class PackFiles {
 
     /** そのフォルダの既存ファイル。シングルは読み込み中の全パック (バニラ + 有効なデータパック)、マルチはバニラだけ。 */
     static List<Entry> list(Kind kind) {
+        checkOwner();
         return LISTS.computeIfAbsent(kind.dir() + (Studio.hasFullRegistries() ? "|sp" : "|mp"), k -> {
             List<Entry> out = new ArrayList<>();
             IntegratedServer server = Studio.server();
