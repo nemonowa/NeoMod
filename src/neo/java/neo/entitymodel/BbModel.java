@@ -1,12 +1,12 @@
 package neo.entitymodel;
 
+import neo.util.NameMatcher;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -309,37 +309,6 @@ final class BbModel {
         String s = e.getAsString().trim();
         if (s.isEmpty()) return def;
         try { return Float.parseFloat(s); } catch (NumberFormatException ex) { return def; }
-    }
-
-    /** OptiFine の名前の条件 (完全一致・pattern:・ipattern:・regex:・iregex:、先頭の ! で否定)。 */
-    record NameMatcher(Pattern pattern, String exact, boolean negate) {
-        static NameMatcher parse(String raw) {
-            String s = raw;
-            boolean negate = s.startsWith("!");
-            if (negate) s = s.substring(1);
-            int ci = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
-            if (s.startsWith("pattern:")) return new NameMatcher(wildcard(s.substring(8), 0), null, negate);
-            if (s.startsWith("ipattern:")) return new NameMatcher(wildcard(s.substring(9), ci), null, negate);
-            if (s.startsWith("regex:")) return new NameMatcher(Pattern.compile(s.substring(6)), null, negate);
-            if (s.startsWith("iregex:")) return new NameMatcher(Pattern.compile(s.substring(7), ci), null, negate);
-            return new NameMatcher(null, s, negate);
-        }
-
-        boolean matches(String name) {
-            if (name == null) return negate;
-            boolean m = pattern != null ? pattern.matcher(name).matches() : exact.equals(name);
-            return m != negate;
-        }
-
-        private static Pattern wildcard(String glob, int flags) {
-            StringBuilder re = new StringBuilder();
-            for (char c : glob.toCharArray()) {
-                if (c == '*') re.append(".*");
-                else if (c == '?') re.append('.');
-                else re.append(Pattern.quote(String.valueOf(c)));
-            }
-            return Pattern.compile(re.toString(), flags);
-        }
     }
 
     @Override

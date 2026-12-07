@@ -52,10 +52,6 @@ public final class MusicPlaylist {
         return false;
     }
 
-    public static boolean isFull() {
-        return tracks().size() >= MAX;
-    }
-
     /**
      * 入っていれば外し、無ければ末尾に足す。満杯で足せないときだけ false (何も変えない)。
      * 設定への反映だけを行う。options.txt への保存は、呼び出し側が Options#save で行う。

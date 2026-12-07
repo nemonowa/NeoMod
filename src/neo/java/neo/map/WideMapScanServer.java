@@ -62,6 +62,13 @@ public final class WideMapScanServer {
         ticks = 0;
     }
 
+    /** サーバーを止めた後に呼ぶ (MixinMinecraftServer)。止めたサーバーとワールドを握り続けない。 */
+    public static void onServerStopped() {
+        job = null;
+        ownerId = null;
+        ticks = 0;
+    }
+
     public static void onServerTick(MinecraftServer server) {
         ScanJob current = job;
         if (current == null) {

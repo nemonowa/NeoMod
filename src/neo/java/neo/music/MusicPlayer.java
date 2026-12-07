@@ -1,87 +1,98 @@
 package neo.music;
 
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.util.ArrayDeque;
+import com.google.gson.JsonObject;
 import java.util.List;
-import java.util.Locale;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.Map;
 import neo.menu.config.ModManagerConfig;
 import neo.music.MusicTools.Track;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.BufferUtils;
-import org.lwjgl.openal.AL10;
-import org.lwjgl.openal.ALC10;
 
 /**
- * 音楽の再生。外部コマンドの yt-dlp (音声を標準出力へ) → ffmpeg (生の PCM に変換) をつなぎ、
- * 出てくる PCM を、ゲームが開いている OpenAL の文脈に自前の音源 (ソース) を足して流す。
- * 位置なし (相対・減衰なし) で鳴らすので、プレイヤーがどこにいても同じ音量で聞こえる。
- * 再生は専用の別スレッドで行い、ゲームの描画・tick は止めない。ゲームの終了時には外部プロセスも止める。
- * 設定 music が OFF のときは、画面を開かせないので何も起きない (ここは呼ばれない)。
+ * 音楽の再生の状態。音そのものは、OS の既定のブラウザで開いたページ (MusicBridge / MusicPage) が
+ * YouTube の埋め込みプレーヤーで流す。ここは「いま何をどう流すべきか」(曲・一時停止・音量) を持ち、
+ * ページからの問い合わせ ({@link #sync}) に答え、ページが返すプレーヤーの状態を受け取る。
+ *
+ * <p>流すべき物が変わるたびに rev を 1 つ進め、ページはそれを見て追いつく。曲を替えるたびに gen を進め、
+ * ページが返す状態は、いまの gen の物だけを受け取る (前の曲の「終わった」で次へ進まないように)。
+ * ゲームの毎 tick・毎フレームの処理は無い (ページからの問い合わせと、画面の操作のときだけ動く)。
  */
 public final class MusicPlayer {
     public enum State { IDLE, LOADING, PLAYING, ERROR }
 
-    private static final int SAMPLE_RATE = 44100;
-    /** 1 バッファ = 0.25 秒ぶん (16bit ステレオ = 1 フレーム 4 バイト)。 */
-    private static final int CHUNK_BYTES = SAMPLE_RATE / 4 * 4;
-    private static final int BUFFER_COUNT = 4;
+    /** YouTube のプレーヤーの状態の番号 (IFrame Player API)。 */
+    private static final int YT_ENDED = 0, YT_PLAYING = 1, YT_PAUSED = 2;
 
-    private static final AtomicInteger GENERATION = new AtomicInteger();
-    private static volatile State state = State.IDLE;
-    private static volatile Track current;
-    private static volatile Component message = Component.empty();
-    private static volatile float volume = 0.3F;
-    private static volatile boolean paused;
-    private static volatile boolean autoNext = true;
-    private static volatile List<Track> queue = List.of();
-    private static volatile int queueIndex = -1;
-    private static volatile List<Process> processes = List.of();
-    private static boolean hookInstalled;
+    private static State state = State.IDLE;
+    private static Track current;
+    private static Component message = Component.empty();
+    private static int volume = 30;
+    private static boolean paused;
+    private static boolean autoNext = true;
+    private static List<Track> queue = List.of();
+    private static int queueIndex = -1;
+    /** 曲を替えるたびに進む番号。 */
+    private static int gen;
+    /** 流すべき物 (曲・一時停止・音量) が変わるたびに進む番号。 */
+    private static int rev;
+
+    /** 設定 music の写し。sync() は橋渡しのスレッドから呼ばれるので、設定 (同期の無い表) を直接読まない (P-63)。 */
+    private static volatile boolean enabled;
 
     private MusicPlayer() {}
 
-    public static State state() {
+    /** 設定 music を写し、変わったら写し直す。ゲームのスレッドから 1 回呼ぶ。OFF にしたら止める。 */
+    static void init() {
+        enabled = ModManagerConfig.MUSIC.getValue();
+        ModManagerConfig.MUSIC.onChange(() -> {
+            enabled = ModManagerConfig.MUSIC.getValue();
+            if (!enabled) {
+                stop();
+                MusicBridge.close();
+            }
+        });
+    }
+
+    public static synchronized State state() {
         return state;
     }
 
-    public static Track current() {
+    public static synchronized Track current() {
         return current;
     }
 
     /** 失敗したときの説明 (state が ERROR のとき)。 */
-    public static Component message() {
+    public static synchronized Component message() {
         return message;
     }
 
-    public static boolean isPaused() {
+    public static synchronized boolean isPaused() {
         return paused;
     }
 
     /** 曲が終わったとき、一覧の次の曲を続けて流すか。 */
-    public static boolean autoNext() {
+    public static synchronized boolean autoNext() {
         return autoNext;
     }
 
-    public static void setAutoNext(boolean value) {
+    public static synchronized void setAutoNext(boolean value) {
         autoNext = value;
     }
 
     /** 一時停止 / 再開。再生中でなければ何もしない。 */
-    public static void togglePause() {
+    public static synchronized void togglePause() {
         if (state == State.PLAYING) {
             paused = !paused;
+            changed();
         }
     }
 
-    /** 音量 (0〜100 の設定値)。再生中でも次のバッファの切り替えまでに反映される。 */
-    public static void setVolume(int percent) {
-        volume = Math.max(0, Math.min(100, percent)) / 100.0F;
+    /** 音量 (0〜100 の設定値)。ページのプレーヤーの音量に送る。 */
+    public static synchronized void setVolume(int percent) {
+        int v = Math.max(0, Math.min(100, percent));
+        if (v != volume) {
+            volume = v;
+            changed();
+        }
     }
 
     /** 1 曲だけ再生する。 */
@@ -90,256 +101,137 @@ public final class MusicPlayer {
     }
 
     /**
-     * 一覧の index 番目から再生を始める (いま鳴っているものは止める)。ゲームのスレッドから呼ぶ。
-     * 連続再生が ON なら、曲が最後まで鳴り終えたあと、一覧の次の曲へ進む。
+     * 一覧の index 番目から再生を始める (いま鳴っているものは替える)。ゲームのスレッドから呼ぶ。
+     * ブラウザのページがつながっていなければ、開く。連続再生が ON なら、曲が終わったあと一覧の次の曲へ進む。
      */
-    public static synchronized void play(List<Track> tracks, int index) {
-        stop();
-        Track track = tracks.get(index);
-        queue = List.copyOf(tracks);
-        queueIndex = index;
-        setVolume(ModManagerConfig.MUSIC_VOLUME.getValue());
-        installHook();
-        current = track;
-        state = State.LOADING;
-        message = Component.empty();
-        int generation = GENERATION.get();
-        Thread thread = new Thread(() -> run(track, generation), "neo-music");
-        thread.setDaemon(true);
-        thread.start();
+    public static void play(List<Track> tracks, int index) {
+        synchronized (MusicPlayer.class) {
+            queue = List.copyOf(tracks);
+            queueIndex = index;
+            volume = Math.max(0, Math.min(100, ModManagerConfig.MUSIC_VOLUME.getValue()));
+            startCurrent();
+        }
+        if (!MusicBridge.connected() && !MusicBridge.open()) {
+            synchronized (MusicPlayer.class) {
+                state = State.ERROR;
+                message = Component.translatable("neo.music.error.server");
+            }
+        }
     }
 
-    /** 止める。再生していなければ何もしない。 */
+    /** 止める。 */
     public static synchronized void stop() {
-        GENERATION.incrementAndGet();
-        destroy(processes);
-        processes = List.of();
         current = null;
         paused = false;
         queue = List.of();
         queueIndex = -1;
         state = State.IDLE;
         message = Component.empty();
+        gen++;
+        changed();
     }
 
-    /** 曲が鳴り終えたときに呼ぶ。連続再生が ON で、一覧に次の曲があれば続ける (その間に止められていたら何もしない)。 */
-    private static synchronized void playNext(int generation) {
-        if (!isCurrent(generation) || !autoNext) {
+    private static void startCurrent() {
+        current = queue.get(queueIndex);
+        paused = false;
+        state = State.LOADING;
+        message = Component.empty();
+        gen++;
+        changed();
+    }
+
+    private static void changed() {
+        rev++;
+        MusicPlayer.class.notifyAll();
+    }
+
+    /**
+     * ページからの問い合わせ。ページが返した状態を受け取り、w=1 なら流すべき物が変わるまで (長くても MusicBridge.WAIT_MS) 待ってから、
+     * いま流すべき物を JSON で返す。引数: g = ページが読み込んだ曲の番号、r = ページが追いついた rev、s = プレーヤーの状態、e = エラーの番号、ev = 状態が変わった知らせか。
+     */
+    static String sync(Map<String, String> params) throws InterruptedException {
+        int g = number(params.get("g"), -1);
+        int r = number(params.get("r"), -1);
+        int s = number(params.get("s"), -1);
+        int e = number(params.get("e"), 0);
+        boolean wait = "1".equals(params.get("w"));
+        boolean event = "1".equals(params.get("ev"));
+        synchronized (MusicPlayer.class) {
+            if (!enabled && current != null) {
+                stop(); // 音楽を OFF にしたら、ブラウザ側も止める
+            }
+            if (g == gen && current != null) {
+                report(s, e, event && r == rev);
+            }
+            if (wait && r == rev) {
+                long end = System.currentTimeMillis() + MusicBridge.WAIT_MS;
+                long left;
+                while (r == rev && (left = end - System.currentTimeMillis()) > 0) {
+                    MusicPlayer.class.wait(left);
+                }
+            }
+            JsonObject o = new JsonObject();
+            o.addProperty("g", gen);
+            o.addProperty("r", rev);
+            o.addProperty("id", current == null ? "" : current.id());
+            o.addProperty("p", paused);
+            o.addProperty("v", volume);
+            o.addProperty("title", current == null ? "" : current.title());
+            return o.toString();
+        }
+    }
+
+    /** いまの曲についての、ページのプレーヤーの状態を受け取る。fromBrowser = プレーヤーの状態が変わった知らせで、ページが最新の指示まで反映済み (ブラウザ側での一時停止・再開を写してよい)。
+     * 定期の問い合わせの状態は、指示を出した直後の古い状態のことがあるので、一時停止の向きには使わない。 */
+    private static void report(int s, int e, boolean fromBrowser) {
+        if (e > 0) {
+            if (state != State.ERROR) {
+                state = State.ERROR;
+                message = Component.translatable(e == 101 || e == 150 || e == 153 ? "neo.music.error.embed" : "neo.music.error.unavailable", e);
+            }
             return;
         }
-        List<Track> list = queue;
-        int next = queueIndex + 1;
-        if (next < list.size()) {
-            play(list, next);
+        if (state == State.ERROR) {
+            return;
+        }
+        switch (s) {
+            case YT_PLAYING -> {
+                state = State.PLAYING;
+                if (fromBrowser && paused) {
+                    paused = false; // ブラウザ側で再開された
+                }
+            }
+            case YT_PAUSED -> {
+                if (state == State.PLAYING && fromBrowser && !paused) {
+                    paused = true; // ブラウザ側で一時停止された
+                }
+            }
+            case YT_ENDED -> {
+                if (state == State.PLAYING) {
+                    ended();
+                }
+            }
+            default -> {
+                // 読み込み中・バッファ中は、そのまま待つ
+            }
         }
     }
 
-    private static void installHook() {
-        if (!hookInstalled) {
-            hookInstalled = true;
-            // ゲームを閉じたときに、yt-dlp / ffmpeg が残らないようにする
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> destroy(processes), "neo-music-exit"));
+    /** 曲が終わった。連続再生が ON で、一覧に次の曲があれば続ける。 */
+    private static void ended() {
+        if (autoNext && queueIndex + 1 < queue.size()) {
+            queueIndex++;
+            startCurrent();
+        } else {
+            stop();
         }
     }
 
-    private static void destroy(List<Process> list) {
-        for (Process process : list) {
-            process.destroyForcibly();
-        }
-    }
-
-    private static boolean isCurrent(int generation) {
-        return GENERATION.get() == generation;
-    }
-
-    private static void run(Track track, int generation) {
-        List<Process> pipeline = List.of();
-        int source = 0;
-        int[] buffers = null;
-        Component failure = null;
-        boolean finished = false;
+    private static int number(String value, int fallback) {
         try {
-            long context = ALC10.alcGetCurrentContext();
-            if (context == 0L) {
-                throw new MusicException(Component.translatable("neo.music.error.audio"));
-            }
-
-            // 失敗したときに画面へ出す、yt-dlp のエラーの 1 行が化けないよう、文字コードを UTF-8 に固定する (音声には影響しない)
-            List<String> ytCommand = MusicTools.command("-f", "bestaudio[ext=webm]/bestaudio",
-                    "--no-playlist", "--no-warnings", "-q", "-o", "-", "--", track.url());
-            ProcessBuilder yt = new ProcessBuilder(ytCommand);
-            ProcessBuilder ffmpeg = new ProcessBuilder(MusicToolInstaller.ffmpeg(), "-nostdin", "-loglevel", "quiet",
-                    "-i", "pipe:0", "-vn", "-f", "s16le", "-ar", String.valueOf(SAMPLE_RATE), "-ac", "2", "pipe:1")
-                    .redirectError(ProcessBuilder.Redirect.DISCARD);
-            try {
-                pipeline = ProcessBuilder.startPipeline(List.of(yt, ffmpeg));
-            } catch (IOException e) {
-                throw new MusicException(Component.translatable("neo.music.error.missing"));
-            }
-            synchronized (MusicPlayer.class) {
-                if (!isCurrent(generation)) {
-                    destroy(pipeline);
-                    return;
-                }
-                processes = pipeline;
-            }
-
-            // yt-dlp のエラー出力は、音が出なかったときの説明に使うため、最後の 1 行だけ覚えておく
-            String[] lastError = {""};
-            Process ytProcess = pipeline.get(0);
-            Thread drain = new Thread(() -> {
-                try (BufferedReader reader = new BufferedReader(new InputStreamReader(ytProcess.getErrorStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = reader.readLine()) != null) {
-                        if (!line.isBlank()) {
-                            lastError[0] = line.trim();
-                        }
-                    }
-                } catch (IOException ignored) {
-                    // 止めたときに切れるのは正常
-                }
-            }, "neo-music-err");
-            drain.setDaemon(true);
-            drain.start();
-
-            source = AL10.alGenSources();
-            buffers = new int[BUFFER_COUNT];
-            AL10.alGenBuffers(buffers);
-            AL10.alSourcei(source, AL10.AL_SOURCE_RELATIVE, AL10.AL_TRUE);
-            AL10.alSource3f(source, AL10.AL_POSITION, 0.0F, 0.0F, 0.0F);
-            AL10.alSourcef(source, AL10.AL_ROLLOFF_FACTOR, 0.0F);
-            if (AL10.alGetError() != AL10.AL_NO_ERROR) {
-                throw new MusicException(Component.translatable("neo.music.error.audio"));
-            }
-
-            ArrayDeque<Integer> free = new ArrayDeque<>();
-            for (int buffer : buffers) {
-                free.add(buffer);
-            }
-            InputStream in = pipeline.get(pipeline.size() - 1).getInputStream();
-            byte[] chunk = new byte[CHUNK_BYTES];
-            ByteBuffer direct = BufferUtils.createByteBuffer(CHUNK_BYTES);
-            boolean eof = false;
-            boolean queuedAny = false;
-            boolean pausedApplied = false;
-
-            while (isCurrent(generation)) {
-                // ゲーム側が音の仕組みを作り直した (F3+S やデバイス変更) と、自前の音源は使えなくなる
-                if (ALC10.alcGetCurrentContext() != context) {
-                    throw new MusicException(Component.translatable("neo.music.error.reset"));
-                }
-                if (paused) {
-                    if (!pausedApplied) {
-                        AL10.alSourcePause(source);
-                        pausedApplied = true;
-                    }
-                    Thread.sleep(50);
-                    continue;
-                }
-                if (pausedApplied) {
-                    AL10.alSourcePlay(source);
-                    pausedApplied = false;
-                }
-                int processed = AL10.alGetSourcei(source, AL10.AL_BUFFERS_PROCESSED);
-                while (processed-- > 0) {
-                    free.add(AL10.alSourceUnqueueBuffers(source));
-                }
-                AL10.alSourcef(source, AL10.AL_GAIN, volume);
-
-                if (!eof && !free.isEmpty()) {
-                    int n = in.readNBytes(chunk, 0, chunk.length);
-                    n -= n % 4;
-                    if (n <= 0) {
-                        eof = true;
-                    } else {
-                        direct.clear();
-                        direct.put(chunk, 0, n).flip();
-                        int buffer = free.poll();
-                        AL10.alBufferData(buffer, AL10.AL_FORMAT_STEREO16, direct, SAMPLE_RATE);
-                        AL10.alSourceQueueBuffers(source, buffer);
-                        queuedAny = true;
-                        if (n < chunk.length) {
-                            eof = true;
-                        }
-                        if (state == State.LOADING && isCurrent(generation)) {
-                            state = State.PLAYING;
-                        }
-                    }
-                }
-
-                int queued = AL10.alGetSourcei(source, AL10.AL_BUFFERS_QUEUED);
-                if (queued > 0 && AL10.alGetSourcei(source, AL10.AL_SOURCE_STATE) != AL10.AL_PLAYING) {
-                    AL10.alSourcePlay(source); // 最初の開始と、読み込みが追いつかず止まったときの再開
-                }
-                if (eof) {
-                    if (!queuedAny) {
-                        String detail = lastError[0];
-                        String lower = detail.toLowerCase(Locale.ROOT);
-                        throw new MusicException(detail.isEmpty()
-                                ? Component.translatable("neo.music.error.nodata")
-                                : lower.contains("javascript runtime") || lower.contains("deno")
-                                ? Component.translatable("neo.music.error.jsruntime")
-                                : Component.translatable("neo.music.error.failed", detail));
-                    }
-                    if (queued == 0) {
-                        finished = true; // 最後まで鳴らし終えた
-                        break;
-                    }
-                    Thread.sleep(50);
-                } else if (free.isEmpty()) {
-                    Thread.sleep(20); // バッファが空くのを待つ
-                }
-            }
-        } catch (MusicException e) {
-            failure = e.text;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (IOException | RuntimeException e) {
-            failure = Component.translatable("neo.music.error.failed", String.valueOf(e.getMessage()));
-        } finally {
-            release(source, buffers);
-            destroy(pipeline);
-            synchronized (MusicPlayer.class) {
-                if (isCurrent(generation)) {
-                    processes = List.of();
-                    if (failure != null) {
-                        state = State.ERROR;
-                        message = failure;
-                    } else {
-                        state = State.IDLE;
-                        current = null;
-                    }
-                }
-            }
-        }
-        if (finished && failure == null) {
-            playNext(generation);
-        }
-    }
-
-    /** 音源とバッファを片付ける (ゲーム側の音の仕組みが作り直されていても、ここでは落とさない)。 */
-    private static void release(int source, int[] buffers) {
-        try {
-            if (source != 0) {
-                AL10.alSourceStop(source);
-                AL10.alSourcei(source, AL10.AL_BUFFER, 0);
-                AL10.alDeleteSources(source);
-            }
-            if (buffers != null) {
-                AL10.alDeleteBuffers(buffers);
-            }
-        } catch (RuntimeException ignored) {
-            // 音の文脈がすでに無いとき
-        }
-    }
-
-    /** 画面に出す説明つきの失敗。 */
-    private static final class MusicException extends Exception {
-        private final transient Component text;
-
-        MusicException(Component text) {
-            super(text.getString());
-            this.text = text;
+            return value == null ? fallback : Integer.parseInt(value);
+        } catch (NumberFormatException ex) {
+            return fallback;
         }
     }
 }

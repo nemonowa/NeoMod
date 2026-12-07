@@ -44,9 +44,10 @@ public final class WorldMapClient {
     private static final int TELEPORT_WAIT_TICKS = 100;
 
     private static final MapUpdater UPDATER = new MapUpdater();
-    private static MapStore store;
-    private static MapPins pins;
-    private static MapMarkers markers;
+    // 終了時の保存 (別スレッド) からも読むので volatile
+    private static volatile MapStore store;
+    private static volatile MapPins pins;
+    private static volatile MapMarkers markers;
     private static String worldKey;
     private static long lastPlayerChunk = Long.MIN_VALUE;
     private static net.minecraft.client.multiplayer.ClientLevel sessionLevel;
@@ -64,26 +65,41 @@ public final class WorldMapClient {
         NeoClientEvents.registerEndClientTick(WorldMapClient::onClientTick);
         // ワールドの途中でゲームを閉じても、直近の探索分を失わないようにする
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            try {
-                MapStore currentStore = store;
-                if (currentStore != null) {
-                    currentStore.saveNow();
-                }
-
-                MapMarkers currentMarkers = markers;
-                if (currentMarkers != null) {
-                    currentMarkers.saveIfDirty();
-                }
-
-                MapPins currentPins = pins;
-                if (currentPins != null) {
-                    currentPins.saveIfChanged();
-                }
-
-            } catch (RuntimeException ignored) {
-                // 終了時の保存はベストエフォート
+            // 1 つが失敗しても残りは保存する。クライアントのスレッドが同時に一覧を書き換えて走査が失敗したら、少し待ってやり直す
+            MapStore currentStore = store;
+            if (currentStore != null) {
+                saveOnExit(currentStore::saveNow);
+            }
+            MapMarkers currentMarkers = markers;
+            if (currentMarkers != null) {
+                saveOnExit(currentMarkers::saveIfDirty);
+            }
+            MapPins currentPins = pins;
+            if (currentPins != null) {
+                saveOnExit(currentPins::saveIfChanged);
             }
         }, "NeoMod-Map-Shutdown"));
+    }
+
+    /** 終了時の保存を 1 つ行う。一覧の同時書き換えで失敗したら、3 回までやり直す (どの保存も、済んだ分は書かないので重ねて呼んでよい)。 */
+    private static void saveOnExit(Runnable save) {
+        for (int attempt = 0; attempt < 3; attempt++) {
+            try {
+                save.run();
+                return;
+            } catch (java.util.ConcurrentModificationException e) {
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            } catch (RuntimeException e) {
+                System.err.println("[NeoMod] map save on exit failed: " + e);
+                return;
+            }
+        }
+        System.err.println("[NeoMod] map save on exit failed: concurrent modification");
     }
 
     /** M の長押しとみなす時間 (F5 の自由視点と同じ)。 */

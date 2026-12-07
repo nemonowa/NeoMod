@@ -219,6 +219,12 @@ public final class WorldMapScreen extends Screen {
         }
 
         Integer ground = groundAt(worldX, worldZ);
+        boolean teleport = canTeleport();
+        TooltipKey key = new TooltipKey(worldX, worldZ, ground, player.blockPosition().asLong(), scale, teleport);
+        if (key.equals(tooltipKey)) {
+            graphics.setTooltipForNextFrame(font, tooltipLines, mouseX, mouseY); // 中身が同じ間は作り直さない (P-45)
+            return;
+        }
         List<Component> lines = new ArrayList<>();
         lines.add(title.copy());
         lines.add(Component.literal(String.format(Locale.ROOT, "X %d   Z %d%s", worldX, worldZ, ground == null ? "" : "   Y " + ground)));
@@ -228,7 +234,7 @@ public final class WorldMapScreen extends Screen {
         lines.add(Component.translatable("neo.map.help.drag").withStyle(ChatFormatting.DARK_GRAY));
         lines.add(Component.translatable("neo.map.help.zoom").withStyle(ChatFormatting.DARK_GRAY));
         lines.add(Component.translatable("neo.map.help.pin").withStyle(ChatFormatting.DARK_GRAY));
-        if (canTeleport()) {
+        if (teleport) {
             lines.add(Component.translatable("neo.map.help.teleport").withStyle(ChatFormatting.DARK_GRAY));
         }
 
@@ -237,8 +243,16 @@ public final class WorldMapScreen extends Screen {
             visual.add(line.getVisualOrderText());
         }
 
+        tooltipKey = key;
+        tooltipLines = visual;
         graphics.setTooltipForNextFrame(font, visual, mouseX, mouseY);
     }
+
+    /** 地図のツールチップの中身を決める値。同じ間は前の行を使い回す。 */
+    private record TooltipKey(int worldX, int worldZ, Integer ground, long playerPos, int scale, boolean teleport) {}
+
+    private TooltipKey tooltipKey;
+    private List<FormattedCharSequence> tooltipLines = List.of();
 
     // ---- 広域スキャン ----
 

@@ -22,6 +22,7 @@ public final class MusicTab {
     private MusicTab() {}
 
     public static void init() {
+        MusicPlayer.init();
         NeoClientEvents.registerAfterScreenInit(MusicTab::afterScreenInit);
     }
 

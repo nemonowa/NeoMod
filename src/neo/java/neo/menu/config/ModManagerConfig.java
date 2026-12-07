@@ -66,7 +66,7 @@ public class ModManagerConfig {
 
     /** 読み込み画面の非表示: 起動・リソース再読み込みの赤い画面と、ワールド読み込み画面の描画だけを止める (neo.loading)。画面そのものは残るので、読み込み中の操作は通らない。 */
     public static final BooleanConfigOption HIDE_LOADING_SCREEN = new BooleanConfigOption("hide_loading_screen", true);
-    /** 音楽 (neo.music): クリエイティブ / インベントリの右側面に「音楽」タブを出し、YouTube のリンク・検索から曲を選んで流す。外部コマンドの yt-dlp と ffmpeg が必要 (jar には含めない)。既定は OFF。 */
+    /** 音楽 (neo.music): クリエイティブ / インベントリの右側面に「音楽」タブを出し、YouTube のリンク・検索から曲を選んで流す。曲は OS の既定のブラウザで開いたページで流す (neo.music.MusicBridge)。既定は OFF。 */
     public static final BooleanConfigOption MUSIC = new BooleanConfigOption("music", false);
 
 

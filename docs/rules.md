@@ -43,7 +43,7 @@
 - **P-23 バニラの採番に触らない**: バニラの `last_id.dat` (`MapIndex`) など、サーバーが同じファイルをキャッシュして持つ採番・索引を**こちらから進めない** (サーバーが作るデータを上書きするため)。Mod 側の ID は `MapStore.ID_BASE` (1000) 以上の別範囲で採番し、同じ ID のファイルが既にあれば飛ばす (`MapStore#nextFreeId`)。ただし飛ばせるのは採番した時点でディスクにあるファイルだけで、あとからバニラが同じ ID を採番する場合 (地図を 1000 枚以上作るワールド) や、シングルでサーバーが未保存のままメモリに持っているデータとは重なりうる (既知の残るリスク)。
 - **P-24 書き込みは安全に**: 一時ファイルに書いてから置き換える (`NeoData` が行う)。ディスク書き込みでクライアントを止めない (非同期 / 間引き)。ワールドを離れるとき・終了時にも保存する。
 - **P-25 置き場**: シングルは実際のワールドの `data` フォルダ (`getWorldPath(LevelResource.DATA)`)、マルチはワールドが無いので `gameDir/neo/<サーバー>/data/` に同じ構造。ファイル名・パスは必ずサニタイズする。
-- **P-26 例外**: `mods/NeoMods.log` は起動ログ (最新の起動のみ・上書き) でデータではない。`ModsScreen` の「ドロップした Mod の jar を mods フォルダへコピー」(Mod Menu 本来の機能) はユーザー操作によるファイルコピーで、データの保存ではない。配布ワールドの画面 (`neo.bundle.WorldInstaller`) で「取得」を押した時に、取得したワールドを `saves/` の新しいフォルダへ入れるのも同じ扱い (既にあるフォルダは上書きしない)。コマンドヘルパー (`neo.studio.PackFiles`) は、ユーザーが保存を押したときだけ、そのワールドの `datapacks/<パック名>/` の中へデータパックのファイルを書く (パスがパックのフォルダの外へ出ないことを検査し、上書きは 2 回押しで確認。ワールドのデータは書かない)。音楽の画面 (`neo.music.MusicToolInstaller`) は、ユーザーが「導入」を押したときだけ、Windows・Linux・Mac で `gameDir/neo/tools/` に yt-dlp と ffmpeg を取得する (GitHub の Releases から https で。yt-dlp と BtbN の FFmpeg-Builds は同じリリースの SHA-256 と、Jellyfin の jellyfin-ffmpeg はバージョンを固定して埋め込んだ SHA-256 と照合し、一時ファイルに取得してから置く。大きさに上限あり。ほかの場所には書かない)。設定 (`options.txt` の `neo_` 行) の読み書きは `ModManagerConfigManager` (バニラの行は触らない)。それ以外の書き込みは `NeoData` か バニラの保管 (`SavedDataStorage`) を使う。
+- **P-26 例外**: `mods/NeoMods.log` は起動ログ (最新の起動のみ・上書き) でデータではない。`ModsScreen` の「ドロップした Mod の jar を mods フォルダへコピー」(Mod Menu 本来の機能) はユーザー操作によるファイルコピーで、データの保存ではない。配布ワールドの画面 (`neo.bundle.WorldInstaller`) で「取得」を押した時に、取得したワールドを `saves/` の新しいフォルダへ入れるのも同じ扱い (既にあるフォルダは上書きしない)。コマンドヘルパー (`neo.studio.PackFiles`) は、ユーザーが保存を押したときだけ、そのワールドの `datapacks/<パック名>/` の中へデータパックのファイルを書く (パスがパックのフォルダの外へ出ないことを検査し、上書きは 2 回押しで確認。ワールドのデータは書かない)。設定 (`options.txt` の `neo_` 行) の読み書きは `ModManagerConfigManager` (バニラの行は触らない)。それ以外の書き込みは `NeoData` か バニラの保管 (`SavedDataStorage`) を使う。
 
 ## 4. バニラ順守
 
@@ -63,7 +63,7 @@
 
 ## 6. サードパーティ
 
-- **P-50 不要なサードパーティを避ける**: 使ってよいのは、**Minecraft / Fabric Loader が既に同梱・提供しているもの**だけ: Minecraft 本体、Mojang のライブラリ (DFU・Brigadier・Blaze3D 等)、Gson・Guava・slf4j・commons-lang3・fastutil・joml・lwjgl・netty、Fabric Loader、Mixin、MixinExtras。それ以外のライブラリ・ツールを**追加しない** (追加が必要に見えたら、先にユーザーに確認する)。確認済みの例外: 音楽機能 (`neo.music`) が、使う人が自分で導入した (または画面の「導入」ボタンで `gameDir/neo/tools/` に取得した) 外部コマンド `yt-dlp` と `ffmpeg` を `ProcessBuilder` で呼ぶ (jar に含めず、`import` もしない。見つからなければその機能だけが動かない)。Linux の ffmpeg の展開だけは、システムの `tar` を呼ぶ。
+- **P-50 不要なサードパーティを避ける**: 使ってよいのは、**Minecraft / Fabric Loader が既に同梱・提供しているもの**だけ: Minecraft 本体、Mojang のライブラリ (DFU・Brigadier・Blaze3D 等)、Gson・Guava・slf4j・commons-lang3・fastutil・joml・lwjgl・netty、Fabric Loader、Mixin、MixinExtras。それ以外のライブラリ・ツールを**追加しない** (追加が必要に見えたら、先にユーザーに確認する)。
 - **P-51 Fabric API は使わない**: Mixin と Fabric Loader の API で置き換える。jar-in-jar も使わない。
 - **P-52 UI ツールキットを持ち込まない**: AWT / Swing 等を使わない (起動時の Swing ポップアップは削除済み)。
 - **P-54 開発用ツールは同梱しない**: デコンパイラ (Vineflower) や JDK、検査スクリプトは開発時のみ。成果物の jar に入れない。

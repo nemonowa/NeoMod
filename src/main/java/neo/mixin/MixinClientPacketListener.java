@@ -24,7 +24,7 @@ public abstract class MixinClientPacketListener {
             SpawnerInfoClient.onPayload(data);
             ci.cancel();
         } else if (payload instanceof LegacyRidePayload ride) {
-            LegacyRideClient.onPayload(ride);
+            LegacyRideClient.onPayload(ride, (ClientPacketListener) (Object) this);
             ci.cancel();
         } else if (payload instanceof StructureMarkersPayload structures) {
             WorldMapClient.onStructureMarkers(structures);

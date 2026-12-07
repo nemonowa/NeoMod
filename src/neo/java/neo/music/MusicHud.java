@@ -1,5 +1,6 @@
 package neo.music;
 
+import neo.util.GuiDraw;
 import neo.menu.config.ModManagerConfig;
 import neo.menu.config.MusicHudPosition;
 import neo.music.MusicTools.Track;
@@ -39,14 +40,14 @@ public final class MusicHud {
         }
 
         Font font = minecraft.font;
-        String title = clip(font, "\u266A " + track.title(), MAX_WIDTH - PADDING * 2);
+        String title = GuiDraw.clip(font, "\u266A " + track.title(), MAX_WIDTH - PADDING * 2);
         String second;
         if (state == MusicPlayer.State.LOADING) {
             second = Component.translatable("neo.music.hud.loading").getString();
         } else if (MusicPlayer.isPaused()) {
             second = Component.translatable("neo.music.hud.paused").getString();
         } else {
-            second = clip(font, track.channel(), MAX_WIDTH - PADDING * 2);
+            second = GuiDraw.clip(font, track.channel(), MAX_WIDTH - PADDING * 2);
         }
 
         int lines = second.isEmpty() ? 1 : 2;
@@ -64,10 +65,4 @@ public final class MusicHud {
         }
     }
 
-    private static String clip(Font font, String text, int maxWidth) {
-        if (font.width(text) <= maxWidth) {
-            return text;
-        }
-        return font.plainSubstrByWidth(text, Math.max(0, maxWidth - font.width("\u2026"))) + "\u2026";
-    }
 }

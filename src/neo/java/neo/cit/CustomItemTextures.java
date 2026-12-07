@@ -1,5 +1,6 @@
 package neo.cit;
 
+import neo.util.NameMatcher;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -11,7 +12,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 import neo.menu.config.ModManagerConfig;
 import neo.util.NameFile;
@@ -319,37 +319,6 @@ public final class CustomItemTextures {
                 if (v >= s[0] && v <= s[1]) return true;
             }
             return false;
-        }
-    }
-
-    /** OptiFine の名前の条件 (完全一致・pattern:・ipattern:・regex:・iregex:、先頭の ! で否定)。 */
-    private record NameMatcher(Pattern pattern, String exact, boolean negate) {
-        static NameMatcher parse(String raw) {
-            String s = raw;
-            boolean negate = s.startsWith("!");
-            if (negate) s = s.substring(1);
-            int ci = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
-            if (s.startsWith("pattern:")) return new NameMatcher(wildcard(s.substring(8), 0), null, negate);
-            if (s.startsWith("ipattern:")) return new NameMatcher(wildcard(s.substring(9), ci), null, negate);
-            if (s.startsWith("regex:")) return new NameMatcher(Pattern.compile(s.substring(6)), null, negate);
-            if (s.startsWith("iregex:")) return new NameMatcher(Pattern.compile(s.substring(7), ci), null, negate);
-            return new NameMatcher(null, s, negate);
-        }
-
-        boolean matches(String name) {
-            if (name == null) return negate; // 名前の無いアイテムは、否定の条件にだけ合う
-            boolean m = pattern != null ? pattern.matcher(name).matches() : exact.equals(name);
-            return m != negate;
-        }
-
-        private static Pattern wildcard(String glob, int flags) {
-            StringBuilder re = new StringBuilder();
-            for (char c : glob.toCharArray()) {
-                if (c == '*') re.append(".*");
-                else if (c == '?') re.append('.');
-                else re.append(Pattern.quote(String.valueOf(c)));
-            }
-            return Pattern.compile(re.toString(), flags);
         }
     }
 

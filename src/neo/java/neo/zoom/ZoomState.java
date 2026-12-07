@@ -68,17 +68,18 @@ public final class ZoomState {
 
     /**
      * 現在の係数を、経過時間に応じて目標へ近づけて返す (フレームレートに依存しない)。
-     * OFF・ズームなしで係数が 1 のときは、時刻だけ更新して即戻る。
+     * OFF・ズームなしで係数が 1 のときは、設定を引いて即戻る (時刻も取らない。P-42)。
      */
     private static double smoothedFactor() {
+        boolean zooming = isZooming();
+        if (!zooming && factor == 1.0) {
+            lastNanos = 0L; // 次に寄り始めたフレームは経過 0 から数える
+            return 1.0;
+        }
+
         long now = System.nanoTime();
         double seconds = lastNanos == 0L ? 0.0 : Math.min((now - lastNanos) / 1.0e9, MAX_FRAME_SECONDS);
         lastNanos = now;
-
-        boolean zooming = isZooming();
-        if (!zooming && factor == 1.0) {
-            return 1.0;
-        }
 
         double target = zooming ? 1.0 / level : 1.0;
         double alpha = 1.0 - Math.pow(FOV_SMOOTH_PER_TICK, seconds * TICKS_PER_SECOND);

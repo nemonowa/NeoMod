@@ -9,7 +9,8 @@ import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -102,9 +103,22 @@ public final class ModManagerConfigManager {
             }
         }
 
+        // バニラが書いた内容 + この Mod の行を一時ファイルに書いてから置き換える (書いている途中で落ちても、Mod の行だけ失われない。P-24)
+        Path tmp = optionsFile.resolveSibling(optionsFile.getFileName() + ".neo.tmp");
         try {
-            Files.writeString(optionsFile, text, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            String vanilla = Files.isRegularFile(optionsFile) ? Files.readString(optionsFile, StandardCharsets.UTF_8) : "";
+            Files.writeString(tmp, vanilla + text, StandardCharsets.UTF_8);
+            try {
+                Files.move(tmp, optionsFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, optionsFile, StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
+            try {
+                Files.deleteIfExists(tmp);
+            } catch (IOException ignored) {
+                // 消せなくても次の保存で上書きする
+            }
             LOGGER.warn("[Neo] options.txt に設定を書けませんでした: {}", optionsFile, e);
         }
     }

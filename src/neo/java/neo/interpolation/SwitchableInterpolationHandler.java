@@ -11,8 +11,10 @@ import net.minecraft.world.phys.Vec3;
 public final class SwitchableInterpolationHandler
         implements InterpolationHandler {
 
+    private final Entity entity;
     private final InterpolationHandler vanilla;
-    private final InterpolationHandler classic;
+    /** 旧版の補間。CLASSIC を初めて使う時に作る (既定の VANILLA の間は作らない。P-42)。 */
+    private InterpolationHandler classic;
 
     private InterpolationMode mode;
 
@@ -21,16 +23,20 @@ public final class SwitchableInterpolationHandler
             InterpolationHandler vanilla,
             InterpolationMode mode
     ) {
+        this.entity = entity;
         this.vanilla = vanilla;
-        this.classic =
-            LinearInterpolationHandler.create(entity, 3);
         this.mode = mode;
     }
 
     private InterpolationHandler getActive() {
         return switch (mode) {
             case VANILLA -> vanilla;
-            case CLASSIC -> classic;
+            case CLASSIC -> {
+                if (classic == null) {
+                    classic = LinearInterpolationHandler.create(entity, 3);
+                }
+                yield classic;
+            }
         };
     }
 

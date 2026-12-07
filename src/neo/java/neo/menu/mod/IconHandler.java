@@ -47,7 +47,7 @@ public class IconHandler implements Closeable {
                 return tex;
             }
         } catch (IllegalStateException e) {
-            if (e.getMessage().equals("Must be square icon")) {
+            if ("Must be square icon".equals(e.getMessage())) {
                 LOGGER.error("Mod icon must be a square for icon source {}: {}",
                         iconSource.getId(),
                         iconPath

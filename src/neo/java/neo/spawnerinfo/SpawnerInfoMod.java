@@ -123,6 +123,14 @@ public final class SpawnerInfoMod {
       return summon.orElse(-1);
    }
 
+   /** サーバーを止めた後に呼ぶ (MixinMinecraftServer)。止めたサーバーの ResourceManager と購読を握り続けない。 */
+   public static void onServerStopped() {
+      cachedResourceManager = null;
+      NAME_CACHE.clear();
+      SUBSCRIBERS.clear();
+      tickCounter = 0;
+   }
+
    private static String resolveCustomName(MinecraftServer server, int summonId) {
       ResourceManager resourceManager = server.getResourceManager();
       if (resourceManager != cachedResourceManager) {

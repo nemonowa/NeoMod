@@ -50,6 +50,9 @@ public final class LegacyRide {
     }
 
     public static void sendTo(ServerPlayer player) {
+        if (!enabled()) {
+            return; // OFF のときは送らない (クライアントは何も届かなければ OFF として扱う。P-42)
+        }
         player.connection.send(new ClientboundCustomPayloadPacket(new LegacyRidePayload(enabled())));
     }
 

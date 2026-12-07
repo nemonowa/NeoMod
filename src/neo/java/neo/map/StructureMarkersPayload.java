@@ -18,7 +18,7 @@ public record StructureMarkersPayload(String dimension, List<Entry> entries) imp
 
     private static StructureMarkersPayload read(FriendlyByteBuf buf) {
         String dimension = buf.readUtf();
-        int count = Math.min(buf.readVarInt(), MAX_ENTRIES);
+        int count = Math.max(0, Math.min(buf.readVarInt(), MAX_ENTRIES));
         List<Entry> entries = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             entries.add(new Entry(buf.readUtf(), buf.readInt(), buf.readInt()));

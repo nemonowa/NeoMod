@@ -1,5 +1,6 @@
 package neo.sound;
 
+import neo.util.GuiDraw;
 import neo.util.SideTab;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -266,7 +267,7 @@ public final class SoundBrowserScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         // 枠はバニラのポップアップ (9 スライス)。その上にウィジェット
         g.blitSprite(RenderPipelines.GUI_TEXTURED, PANEL, left, top, panelWidth, panelHeight);
-        inset(g, listLeft - 1, listTop - 1, listRight + 1, listBottom + 1);
+        GuiDraw.inset(g, listLeft - 1, listTop - 1, listRight + 1, listBottom + 1);
         super.extractRenderState(g, mouseX, mouseY, partialTick);
         g.text(font, title, left + 8, top + 7, LABEL, false);
         Component count = Component.translatable("neo.sound.count", rows.isEmpty() ? 0 : countShown(), tree.total());
@@ -287,13 +288,6 @@ public final class SoundBrowserScreen extends Screen {
     }
 
     /** バニラのスロットと同じ、くぼんだ枠 (左上が暗く、右下が明るい)。 */
-    private static void inset(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1) {
-        g.fill(x0, y0, x1, y1, SLOT_FILL);
-        g.fill(x0, y0, x1 - 1, y0 + 1, SLOT_DARK);
-        g.fill(x0, y0, x0 + 1, y1 - 1, SLOT_DARK);
-        g.fill(x0 + 1, y1 - 1, x1, y1, SLOT_LIGHT);
-        g.fill(x1 - 1, y0 + 1, x1, y1, SLOT_LIGHT);
-    }
 
     private void extractList(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         int x0 = listLeft, x1 = textRight();

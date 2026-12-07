@@ -1,5 +1,6 @@
 package neo.music;
 
+import neo.util.GuiDraw;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.io.IOException;
 import java.util.List;
@@ -24,8 +25,8 @@ import net.minecraft.util.Mth;
 /**
  * 音楽の画面。入力欄に YouTube のリンクを入れるか、検索語を入れて Enter (または「検索」) を押す。
  * リンクならその曲をすぐ再生し、検索語なら候補を一覧に出して、クリックした曲を再生する。
- * 検索・リンクの確認・再生・yt-dlp の更新は、どれも押したときだけ別スレッドで外部コマンドを呼ぶ (入力中は何も実行しない)。
- * 画面を閉じても再生は続く (停止は「停止」ボタン、または設定で音楽を OFF にして設定画面を閉じる)。
+ * 検索・リンクの確認は、押したときだけ別スレッドで YouTube に問い合わせる (入力中は何も実行しない)。曲は既定のブラウザで開いたページが流す (MusicBridge)。
+ * 画面を閉じても再生は続く (停止は「停止」ボタン、または設定で音楽を OFF にする)。
  * 見た目は SoundBrowserScreen と同じ、バニラのスプライトと部品だけで作る。
  */
 public final class MusicScreen extends Screen {
@@ -104,7 +105,7 @@ public final class MusicScreen extends Screen {
         }).bounds(x + inner - 70, top + 42, 70, 20).build();
         addRenderableWidget(viewButton);
 
-        // 下から: ボタン行 (一時停止・停止・連続再生・yt-dlp 導入/更新) / 再生中の表示
+        // 下から: ボタン行 (一時停止・停止・連続再生・ブラウザを開く) / 再生中の表示
         int fifth = (inner - 12) / 4;
         int y = bottom - 20;
         pauseButton = Button.builder(pauseLabel(), b -> MusicPlayer.togglePause())
@@ -116,8 +117,7 @@ public final class MusicScreen extends Screen {
             MusicPlayer.setAutoNext(!MusicPlayer.autoNext());
             b.setMessage(autoLabel());
         }).bounds(x + (fifth + 4) * 2, y, fifth, 20).build());
-        // yt-dlp / ffmpeg が見つからないときは「導入」、揃っているときは yt-dlp の「更新」
-        MusicToolInstaller.refresh();
+        // 再生用のブラウザのページを開く (つながっている間は「接続中」と出す)
         toolsButton = Button.builder(toolsLabel(), b -> onTools())
                 .bounds(x + (fifth + 4) * 3, y, inner - (fifth + 4) * 3, 20).build();
         addRenderableWidget(toolsButton);
@@ -152,8 +152,6 @@ public final class MusicScreen extends Screen {
             Component error = null;
             try {
                 found = link ? MusicTools.resolve(url) : MusicTools.search(input);
-            } catch (MusicTools.ToolMissingException e) {
-                error = Component.translatable("neo.music.error.missing");
             } catch (IOException e) {
                 error = Component.translatable("neo.music.error.failed", String.valueOf(e.getMessage()));
             } catch (InterruptedException e) {
@@ -181,34 +179,6 @@ public final class MusicScreen extends Screen {
         if (link && tracks.size() == 1) {
             MusicPlayer.play(tracks.get(0)); // リンクは、候補を選ばせずにそのまま再生する
         }
-    }
-
-    private void updateYtDlp() {
-        if (busy) {
-            return;
-        }
-        busy = true;
-        status = Component.translatable("neo.music.updating");
-        Thread thread = new Thread(() -> {
-            Component result;
-            try {
-                result = Component.literal(MusicTools.updateYtDlp());
-            } catch (MusicTools.ToolMissingException e) {
-                result = Component.translatable("neo.music.error.missing");
-            } catch (IOException e) {
-                result = Component.translatable("neo.music.error.failed", String.valueOf(e.getMessage()));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                result = Component.empty();
-            }
-            Component text = result;
-            minecraft.execute(() -> {
-                busy = false;
-                status = text;
-            });
-        }, "neo-music-update");
-        thread.setDaemon(true);
-        thread.start();
     }
 
     private Component hudLabel() {
@@ -243,45 +213,14 @@ public final class MusicScreen extends Screen {
     }
 
     private Component toolsLabel() {
-        return Component.translatable(MusicToolInstaller.missing() ? "neo.music.install" : "neo.music.update");
+        return Component.translatable(MusicBridge.connected() ? "neo.music.browser.connected" : "neo.music.browser.open");
     }
 
+    /** 再生用のページを OS の既定のブラウザで開く (開いていても、もう一度開ける)。 */
     private void onTools() {
-        if (busy) {
-            return;
+        if (!MusicBridge.open()) {
+            status = Component.translatable("neo.music.error.server");
         }
-        if (!MusicToolInstaller.missing()) {
-            updateYtDlp();
-        } else if (MusicToolInstaller.supported()) {
-            installTools();
-        } else {
-            status = Component.translatable("neo.music.error.nosupport");
-        }
-    }
-
-    /** 見つからない yt-dlp / ffmpeg を取得する (Windows・Linux・Mac)。押したときだけ、別スレッドで通信する。 */
-    private void installTools() {
-        busy = true;
-        status = Component.translatable("neo.music.install.start");
-        Thread thread = new Thread(() -> {
-            Component result;
-            try {
-                result = MusicToolInstaller.install(text -> minecraft.execute(() -> status = text));
-            } catch (IOException e) {
-                result = Component.translatable("neo.music.error.failed", String.valueOf(e.getMessage()));
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                result = Component.empty();
-            }
-            Component text = result;
-            minecraft.execute(() -> {
-                busy = false;
-                status = text;
-                MusicToolInstaller.refresh();
-            });
-        }, "neo-music-install");
-        thread.setDaemon(true);
-        thread.start();
     }
 
     private Component pauseLabel() {
@@ -329,7 +268,7 @@ public final class MusicScreen extends Screen {
         pauseButton.setMessage(pauseLabel());
         pauseButton.active = MusicPlayer.state() == MusicPlayer.State.PLAYING;
         g.blitSprite(RenderPipelines.GUI_TEXTURED, PANEL, left, top, panelWidth, panelHeight);
-        inset(g, listLeft - 1, listTop - 1, listRight + 1, listBottom + 1);
+        GuiDraw.inset(g, listLeft - 1, listTop - 1, listRight + 1, listBottom + 1);
         super.extractRenderState(g, mouseX, mouseY, partialTick);
         g.text(font, title, left + 8, top + 7, LABEL, false);
         Component line = status;
@@ -340,14 +279,6 @@ public final class MusicScreen extends Screen {
         extractList(g, mouseX, mouseY);
         extractScroller(g);
         extractNowPlaying(g);
-    }
-
-    private static void inset(GuiGraphicsExtractor g, int x0, int y0, int x1, int y1) {
-        g.fill(x0, y0, x1, y1, SLOT_FILL);
-        g.fill(x0, y0, x1 - 1, y0 + 1, SLOT_DARK);
-        g.fill(x0, y0, x0 + 1, y1 - 1, SLOT_DARK);
-        g.fill(x0 + 1, y1 - 1, x1, y1, SLOT_LIGHT);
-        g.fill(x1 - 1, y0 + 1, x1, y1, SLOT_LIGHT);
     }
 
     private void extractList(GuiGraphicsExtractor g, int mouseX, int mouseY) {

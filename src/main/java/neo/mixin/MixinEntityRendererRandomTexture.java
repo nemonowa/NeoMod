@@ -1,6 +1,7 @@
 package neo.mixin;
 
 import neo.entitytex.EntityConditions;
+import neo.entitytex.RandomEntityTextures;
 import neo.entitytex.NamedRenderState;
 import neo.menu.config.ModManagerConfig;
 import net.minecraft.client.renderer.entity.EntityRenderer;
@@ -19,7 +20,7 @@ public abstract class MixinEntityRendererRandomTexture {
         at = @At("TAIL"), require = 1)
     private void neo$copyName(Entity entity, EntityRenderState state, float partialTick, CallbackInfo ci) {
         NamedRenderState named = (NamedRenderState) state;
-        if (!ModManagerConfig.RANDOM_ENTITY_TEXTURES.getValue()) {
+        if (!ModManagerConfig.RANDOM_ENTITY_TEXTURES.getValue() || !RandomEntityTextures.hasAnyPack()) {
             named.neo$setEntity(null, null);
             return;
         }
