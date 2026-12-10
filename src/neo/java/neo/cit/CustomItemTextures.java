@@ -134,7 +134,7 @@ public final class CustomItemTextures {
                     LOGGER.warn("[NeoMods] 名前の画像 {} を読めない", e.getKey(), ex);
                     continue;
                 }
-                byName.put(e.getKey(), addTextureModel(files, "n" + named, png));
+                byName.put(e.getKey(), addTextureModel(files, "n" + named, png, nameParent(packs, e.getKey())));
                 named++;
             }
             if (named > 0) LOGGER.info("[NeoMods] カスタムアイテムテクスチャ (名前の画像): {} 件", named);
@@ -204,7 +204,7 @@ public final class CustomItemTextures {
                 LOGGER.info("[NeoMods] {} の絵 {} が無い", propsId, texId);
                 return null;
             }
-            addTextureModel(files, key, png);
+            addTextureModel(files, key, png, flatParent(packs, items));
         }
 
         String nameRaw = p.getProperty("nbt.display.Name", p.getProperty("components.custom_name", p.getProperty("components.minecraft:custom_name")));
@@ -219,10 +219,55 @@ public final class CustomItemTextures {
     }
 
     /** 絵 1 枚から、平らなアイテムのモデルとアイテムの定義を作る。アイテムの定義の名前を返す。 */
-    private static Identifier addTextureModel(Map<String, byte[]> files, String key, byte[] png) {
+    private static Identifier addTextureModel(Map<String, byte[]> files, String key, byte[] png, Identifier parent) {
         files.put("textures/item/" + key + ".png", png);
-        files.put("models/item/" + key + ".json", ("{\"parent\":\"minecraft:item/generated\",\"textures\":{\"layer0\":\"" + NS + ":item/" + key + "\"}}").getBytes(StandardCharsets.UTF_8));
+        files.put("models/item/" + key + ".json", ("{\"parent\":\"" + parent + "\",\"textures\":{\"layer0\":\"" + NS + ":item/" + key + "\"}}").getBytes(StandardCharsets.UTF_8));
         return putItemDefinition(files, key, Identifier.fromNamespaceAndPath(NS, "item/" + key));
+    }
+
+    private static final Identifier GENERATED = Identifier.fromNamespaceAndPath("minecraft", "item/generated");
+
+    /** 名前の画像のキーがアイテムを決めている（"アイテム|名前"）時だけ、そのアイテムのモデルを親にする。 */
+    private static Identifier nameParent(List<PackResources> packs, String nameKey) {
+        int bar = nameKey.indexOf('|');
+        if (bar <= 0) return GENERATED;
+        Identifier item = Identifier.tryParse(nameKey.substring(0, bar));
+        return item == null ? GENERATED : flatParent(packs, List.of(item));
+    }
+
+    /**
+     * 元のアイテムのモデルを親にして、持ち方（display の handheld など）を受け継ぎ layer0 だけを替える（OptiFine の CIT と同じ）。
+     * 立体のモデルや layer1 以上を持つ物（色を付ける上絵が色の無いまま重なる）は item/generated のまま。
+     */
+    private static Identifier flatParent(List<PackResources> packs, List<Identifier> items) {
+        for (Identifier item : items) {
+            Identifier model = item.withPrefix("item/");
+            if (isFlat(packs, model)) return model;
+        }
+        return GENERATED;
+    }
+
+    private static boolean isFlat(List<PackResources> packs, Identifier model) {
+        Identifier cur = model;
+        for (int depth = 0; depth < 16 && cur != null; depth++) {
+            if (cur.equals(GENERATED)) return true;
+            if (cur.getNamespace().equals("minecraft") && cur.getPath().startsWith("builtin/")) return false;
+            byte[] json = read(packs, cur.withPath(p -> "models/" + p + ".json"));
+            if (json == null) return false;
+            try {
+                com.google.gson.JsonObject o = com.google.gson.JsonParser.parseString(new String(json, StandardCharsets.UTF_8)).getAsJsonObject();
+                if (o.has("elements")) return false;
+                if (o.has("textures")) {
+                    for (String k : o.getAsJsonObject("textures").keySet())
+                        if (!k.equals("layer0") && !k.equals("particle")) return false;
+                }
+                if (!o.has("parent")) return false;
+                cur = Identifier.tryParse(o.get("parent").getAsString());
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        return false;
     }
 
     private static Identifier putItemDefinition(Map<String, byte[]> files, String key, Identifier model) {
