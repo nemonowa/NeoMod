@@ -25,7 +25,7 @@
 - **P-14 パッケージ循環禁止**: Mod Menu 内部は一方向 `util ← mod ← config ← service ← gui ← menu / mixin / api ← fabric`。クラス間の循環は `gui` 内の一覧とその行 (`ModListWidget` 系 6 クラス) **だけ**が意図的に許可されている。
 - **P-15 ローダー依存の隔離**: ローダー固有の機能は抽象 (`ModManagerPlatform` / `IconSource` / `ModContact` など) の後ろに置き、Fabric 実装は `neo.fabric` に集める。新しいローダー依存を `src/neo` に持ち込まない。
 - **P-16 Mixin**: Mixin クラスは `neo.mixin` (`src/main`) **だけ**。**薄く**する — ロジックは `src/neo` 側のクラスに置き、Mixin はそれを呼ぶだけ。設定は `mixins.neo.json` の **1 本**で、クラスと一覧を必ず一致させる。
-- **P-17 Forge**: 基本は **Fabric 用**。Forge は**互換の対応**で、Forge のイベントだけで簡単に作れる部分をできる限り対応する (今は Mod Menu 本体・同梱パック・配布ワールドのボタン)。Mixin 前提の機能 (Spawner Info / EnchantToolTip など) は対象外で、無理に移さない。Forge のために `src/neo` を汚さない (Forge から呼ぶ入口を足すのはよい)。
+- **P-17 Forge**: 基本は **Fabric 用**。Forge は**互換の対応**で、Forge のイベントだけで簡単に作れる部分をできる限り対応する (今は Mod Menu 本体・同梱パック・同梱ワールド・配布ワールドのボタン)。Mixin 前提の機能 (Spawner Info / EnchantToolTip など) は対象外で、無理に移さない。Forge のために `src/neo` を汚さない (Forge から呼ぶ入口を足すのはよい)。
 
 ## 3. データの保存 (共通規約)
 
@@ -43,7 +43,7 @@
 - **P-23 バニラの採番に触らない**: バニラの `last_id.dat` (`MapIndex`) など、サーバーが同じファイルをキャッシュして持つ採番・索引を**こちらから進めない** (サーバーが作るデータを上書きするため)。Mod 側の ID は `MapStore.ID_BASE` (1000) 以上の別範囲で採番し、同じ ID のファイルが既にあれば飛ばす (`MapStore#nextFreeId`)。ただし飛ばせるのは採番した時点でディスクにあるファイルだけで、あとからバニラが同じ ID を採番する場合 (地図を 1000 枚以上作るワールド) や、シングルでサーバーが未保存のままメモリに持っているデータとは重なりうる (既知の残るリスク)。
 - **P-24 書き込みは安全に**: 一時ファイルに書いてから置き換える (`NeoData` が行う)。ディスク書き込みでクライアントを止めない (非同期 / 間引き)。ワールドを離れるとき・終了時にも保存する。
 - **P-25 置き場**: シングルは実際のワールドの `data` フォルダ (`getWorldPath(LevelResource.DATA)`)、マルチはワールドが無いので `gameDir/neo/<サーバー>/data/` に同じ構造。ファイル名・パスは必ずサニタイズする。
-- **P-26 例外**: `mods/NeoMods.log` は起動ログ (最新の起動のみ・上書き) でデータではない。`ModsScreen` の「ドロップした Mod の jar を mods フォルダへコピー」(Mod Menu 本来の機能) はユーザー操作によるファイルコピーで、データの保存ではない。配布ワールドの画面 (`neo.bundle.WorldInstaller`) で「取得」を押した時に、取得したワールドを `saves/` の新しいフォルダへ入れるのも同じ扱い (既にあるフォルダは上書きしない)。コマンドヘルパー (`neo.studio.PackFiles`) は、ユーザーが保存を押したときだけ、そのワールドの `datapacks/<パック名>/` の中へデータパックのファイルを書く (パスがパックのフォルダの外へ出ないことを検査し、上書きは 2 回押しで確認。ワールドのデータは書かない)。設定 (`options.txt` の `neo_` 行) の読み書きは `ModManagerConfigManager` (バニラの行は触らない)。それ以外の書き込みは `NeoData` か バニラの保管 (`SavedDataStorage`) を使う。
+- **P-26 例外**: `mods/NeoMods.log` は起動ログ (最新の起動のみ・上書き) でデータではない。`ModsScreen` の「ドロップした Mod の jar を mods フォルダへコピー」(Mod Menu 本来の機能) はユーザー操作によるファイルコピーで、データの保存ではない。配布ワールドの画面 (`neo.bundle.WorldInstaller`) で「取得」を押した時に、取得したワールドを `saves/` の新しいフォルダへ入れるのも同じ扱い (既にあるフォルダは上書きしない)。同梱ワールド (`neo.bundle.BundledWorlds`) も同じ扱いで、ワールド選択画面を開いた時に、jar の `worlds/<名前>/` のうちまだ入れていない物だけを `saves/` の新しいフォルダへ写す (既にあるフォルダは上書きしない。一度入れた名前は `options.txt` の `neo_bundled_worlds_seen` 行に覚え、消された後は写し直さない)。コマンドヘルパー (`neo.studio.PackFiles`) は、ユーザーが保存を押したときだけ、そのワールドの `datapacks/<パック名>/` の中へデータパックのファイルを書く (パスがパックのフォルダの外へ出ないことを検査し、上書きは 2 回押しで確認。ワールドのデータは書かない)。設定 (`options.txt` の `neo_` 行) の読み書きは `ModManagerConfigManager` (バニラの行は触らない)。それ以外の書き込みは `NeoData` か バニラの保管 (`SavedDataStorage`) を使う。
 
 ## 4. バニラ順守
 

@@ -2,6 +2,7 @@ package neo.forge;
 
 import neo.event.NeoClientEvents;
 import neo.event.NeoKeyMappings;
+import neo.bundle.BundledWorlds;
 import neo.bundle.PresetWorldScreen;
 import neo.menu.ModManagerBootstrap;
 import net.minecraft.client.KeyMapping;
@@ -11,7 +12,7 @@ import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
 import net.minecraftforge.event.TickEvent;
 
-/** クライアント側の Forge 固有の配線 (Mod Menu 本体と、配布ワールドのボタン)。 */
+/** クライアント側の Forge 固有の配線 (Mod Menu 本体と、配布ワールドのボタン・同梱ワールド)。 */
 final class ForgeClientInit {
     private ForgeClientInit() {}
 
@@ -29,6 +30,12 @@ final class ForgeClientInit {
         // Fabric 版では MixinMinecraft が呼んでいるクライアント tick。キー入力 (メニューを開く) に使われる。
         TickEvent.ClientTickEvent.Post.BUS.addListener(event -> {
             NeoClientEvents.fireEndClientTick(Minecraft.getInstance());
+        });
+
+        // 同梱ワールドを saves/ へ入れる。ワールド選択画面が一覧を読む前 (初期化の前) に呼ぶ。Fabric 版の MixinScreen (初期化の先頭) の代わり
+        // 取り消せるイベントの BUS は Consumer と Predicate の両方を受けるので、値を返さない形 (ブロック) にして Consumer を選ばせる
+        ScreenEvent.Init.Pre.BUS.addListener(event -> {
+            BundledWorlds.beforeScreenInit(Minecraft.getInstance(), event.getScreen());
         });
 
         // 配布ワールドのボタン。Fabric 版の MixinScreen (画面の初期化) の代わり

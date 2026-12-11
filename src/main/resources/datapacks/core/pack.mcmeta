@@ -1,0 +1,7 @@
+{
+  "pack": {
+    "description": "NeoMods の同梱データパック (常に有効)",
+    "min_format": 88,
+    "max_format": 999
+  }
+}

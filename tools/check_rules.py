@@ -49,8 +49,9 @@ EXPECTED_DEFAULTS = {
 # ModsScreen: ユーザーがドロップした Mod の jar を mods フォルダへコピーする機能 (データの保存ではない)
 # WorldInstaller: 配布ワールドの画面で「取得」を押した時に、取得したワールドを saves/ へ入れる (データの保存ではない)
 # studio.PackFiles: コマンドヘルパーで作ったデータパックのファイルを、ワールドの datapacks/<パック名>/ の中へ保存する (データの保存ではない)
+# BundledWorlds: jar の worlds/<名前>/ (同梱ワールド) を、ワールド選択画面を開いた時に saves/ の新しいフォルダへ写す (データの保存ではない)
 WRITE_ALLOWED = ("neo.data.NeoData", "neo.fabric.NeoCore", "neo.menu.config.ModManagerConfigManager", "neo.menu.gui.ModsScreen", "neo.bundle.WorldInstaller",
-                 "neo.studio.PackFiles")
+                 "neo.bundle.BundledWorlds", "neo.studio.PackFiles")
 WRITE_PATTERNS = ("Files.write", "Files.writeString", "Files.newOutputStream", "NbtIo.write", "new FileWriter", "new FileOutputStream",
                   "Files.createFile", "Files.copy(", "Files.delete", "Files.move(")
 

@@ -20,7 +20,7 @@ Fabric Loader / Mixin / Guava など残りは、Fabric Loader 0.19.5 を導入�
 - `src/main/java/` … **Fabric 側の接着部分**
   - `neo.fabric` … エントリポイント (`NeoMain` / `NeoClient`)、`NeoCore`、Fabric アダプタ (`FabricPlatform` / `FabricMod` など)
   - `neo.mixin` … 全 Mixin (mixin 設定は `mixins.neo.json` の 1 本)
-- `src/forge/java/` + `src/forge/resources/` … **Forge 版 (互換の対応。Mod Menu 本体・同梱パック・配布ワールドのボタン)**。`neo.forge` の 5 クラスと `META-INF/mods.toml`。**`build.ps1` は、`libs/forge/` に Forge の jar があるとき (または `BUILD_FORGE=1`) だけ一緒にビルドし、`mods.toml` も同じ jar に入れます**。無いときは Fabric 専用の jar になります (Forge のクラスも `mods.toml` も入らない)。`build.sh` も同じ条件で対応します (Eclipse には含めていません)。
+- `src/forge/java/` + `src/forge/resources/` … **Forge 版 (互換の対応。Mod Menu 本体・同梱パック・同梱ワールド・配布ワールドのボタン)**。`neo.forge` の 5 クラスと `META-INF/mods.toml`。**`build.ps1` は、`libs/forge/` に Forge の jar があるとき (または `BUILD_FORGE=1`) だけ一緒にビルドし、`mods.toml` も同じ jar に入れます**。無いときは Fabric 専用の jar になります (Forge のクラスも `mods.toml` も入らない)。`build.sh` も同じ条件で対応します (Eclipse には含めていません)。
 - `src/main/resources/` … fabric.mod.json / mixin 設定 / assets (アセットの名前空間は **`assets/neo/` だけ**: テクスチャ・スプライト・アイコン・lang。名前空間は `neo.util.NeoAssets`)
 - 1 パッケージは必ずどちらか一方のルートだけに置く。`src/neo` → `src/main` への依存は禁止
 - ローダー固有の機能は `ModManagerPlatform` / `IconSource` / `ModContact` の抽象越しに使い、Fabric 実装は `neo.fabric` に集約
@@ -60,8 +60,9 @@ Forge 26.3 の公式ソース (MinecraftForge/MinecraftForge の `26.3` ブラ�
 - 初期化は `RegisterKeyMappingsEvent` の中で `ModManagerBootstrap.init(new ForgePlatform())` → 同じタイミングで「メニューを開く」キーを登録。tick は `TickEvent.ClientTickEvent.Post` から `NeoClientEvents.fireEndClientTick` を呼ぶ
 - `ForgePlatform` … config/mods フォルダ、Mod 有無、jar 判定 (`META-INF/mods.toml`)、他 Mod の設定画面 (Forge 標準の `ConfigScreenFactory` 拡張ポイント)、Mod 列挙
 - `ForgeMod` … `IModInfo` を `Mod` に変換。名前・説明・バージョン・作者・ライセンス・URL・ロゴ・クライアント専用バッジ。貢献者/役割/連絡先/親子関係/リンク/モドパックバッジは mods.toml に無いので空
-- 同梱パック: `NeoForgeMod#start` が `AddPackFindersEvent` で `BuiltinPacks.source(種類)` を足す (jar の根は `IModFile#findResource` から渡す)。リソースパックの「最初から有効」は無い (選択画面で手で有効にする)
+- 同梱パック: `NeoForgeMod#start` が `AddPackFindersEvent` で `BuiltinPacks.source(種類)` を足す (jar の根は `IModFile#findResource("META-INF", "mods.toml")` から辿って渡す)。常に有効なデータパック (`datapacks/`) も同じ読み込み元から出る。リソースパックの「最初から有効」は無い (選択画面で手で有効にする)
 - 配布ワールド: `ForgeClientInit` が `ScreenEvent.Init.Post` でワールド選択画面にボタンを足す (`PresetWorldScreen#openButton`)
+- 同梱ワールド: `ForgeClientInit` が `ScreenEvent.Init.Pre` で `BundledWorlds#beforeScreenInit` を呼ぶ (入れたことは起動中だけ覚える)
 - **対応していないもの**: タイトル画面・ポーズ画面の「Mods」ボタンと Mod 数表示 (Mixin 前提)、Spawner Info、EnchantToolTip、コマンド確認の抑止。メニューはキー (設定で割り当て) から開く
 - ビルド: `libs/forge/` に Forge 26.3 の jar (本体と `fmlcore` / `javafmllanguage` / `eventbus` / `forgespi` など) を置いて `build.bat`。`src/forge/java` をコンパイルして jar に入れ、`src/forge/resources/META-INF/mods.toml` も `${version}` を置換して同梱する。`fabric.mod.json` と `mods.toml` は 1 つの jar に同居できる
 
@@ -279,8 +280,25 @@ Mod 一覧の**設定ボタン (各 Mod の設定画面を開く) と、行に�
 `neo.bundle.BuiltinPacks`。jar の `resourcepacks/<名前>/` (中に `pack.mcmeta`) を、パックの選択画面にオン・オフできるパックとして出します。`assets/` を持つ物はリソースパック、`data/` を持つ物はデータパックです (両方あれば両方に出る)。ID は `neo/<名前>`。
 - 置き場: ソースでは `src/main/resources/resourcepacks/<名前>/`。今は何も入れていない (中身を入れた時だけ出る)
 - 最初から有効・外せる: データパックは新しいワールドで自動で有効 (バニラの自動追加)。リソースパックは、初めて見た物だけを `options.txt` の `resourcePacks` へ足し (`BuiltinPackSelection`)、足した ID を `neo_builtin_packs_seen` 行に覚えるので、外した後は足し直さない
-- 注入: `MixinPackRepository` (共通。バニラのパックを読む元を持つ PackRepository だけに足す) と `MixinOptions` (`loadSelectedResourcePacks` の直前)
+- **常に有効なデータパック**: jar の `datapacks/<名前>/` (ソースでは `src/main/resources/datapacks/<名前>/`、中に `pack.mcmeta` と `data/`) は、バニラの必須パック (`PackSelectionConfig` の `required`) として出す。新しいワールドにも既にあるワールドにも、Mod を入れた専用サーバーにも有効になり、選択画面・`/datapack disable` では外せない。`datapacks/` に置いて `/datapack enable` する必要は無い。読むのは `data/` だけ (`assets/` は読まない。リソースパックは `resourcepacks/` に置く)。ID は `neo/<名前>` で、`resourcepacks/` に同じ名前のフォルダがあれば `datapacks/` の方は読まない (ログに出す)
+  - 見本: `datapacks/core/` (関数 `neo:hello`。`/function neo:hello` で呼ぶと `say` する。`#minecraft:load` には入れていないので、呼ぶまで何もしない)。自分のデータパックを入れるときは、その `data/` の中身を `datapacks/<名前>/data/` に置く
+  - `pack.mcmeta`: `min_format` 88 (1.21.9 のデータパックの版) 〜 `max_format` 999 の範囲で書く (26.3 のデータパックの版は 121。26.3 の jar の `version.json` で確認)
+  - jar の根に `data/` を置かない: Fabric API を使わないので、Fabric では jar の根の `data/` はデータパックとして読まれない。Forge では Mod のリソースとして別に読まれ、同じ物が 2 回入る
+- 注入: `MixinPackRepository` (共通。バニラのパックを読む元を持つ PackRepository だけに足す) と `MixinOptions` (`loadSelectedResourcePacks` の直前)。Forge 版は `AddPackFindersEvent` で同じ読み込み元を足す (jar の根は `META-INF/mods.toml` から辿る)
 - 同梱パックが無いときは、PackRepository の作成時に jar の一覧を 1 回見るだけ
+
+## 同梱ワールド
+`neo.bundle.BundledWorlds`。jar の `worlds/<フォルダ名>/` (ソースでは `src/main/resources/worlds/<フォルダ名>/`、中に `level.dat`) を、シングルプレイのワールド選択画面に、ふつうのワールドとして出します。今は何も入れていない (中身を入れた時だけ動く)。
+- 置き方: 遊べるワールドのフォルダ (`saves/<名前>/` の中身。`level.dat`・`region/` など) を、そのまま `worlds/<フォルダ名>/` に置く。フォルダ名は `saves/` のフォルダ名になる (使える文字は配布ワールドと同じ `PresetWorlds.SAFE_FOLDER`。英数字で始まり、英数字と `. _ -` と空白、64 文字まで)。`session.lock` は写さない
+- セーブの扱い: jar の中は書き換えられないので、**ワールド選択画面を開いた時 (初期化の前 = 一覧を読む前) に、まだ入れていない物だけを `saves/<フォルダ名>/` へ写す**。写した後はふつうのワールドで、遊んだ結果は `saves/` の側に保存され、名前の変更・コピー・削除もバニラの画面でできる。jar の中の物は変わらない
+  - 一時フォルダ (`saves/.neo-bundled-…`) に写してから名前を変えるので、途中で失敗しても半端なワールドは一覧に出ない (失敗した物は、次に画面を開いた時にもう一度試す)
+  - 一度入れたフォルダ名は `options.txt` の `neo_bundled_worlds_seen` 行に覚えるので、使う人がワールドを消した後は写し直さない (同梱パックの `neo_builtin_packs_seen` と同じ考え方)。最初の状態からやり直したいときは、その名前をこの行から消す
+  - `saves/` に同じ名前のフォルダが既にあれば写さない (上書きしない。名前は覚える)
+  - Mod を更新して同梱ワールドの中身が変わっても、入れ済みの物は写し直さない (別の物として出したいときは、フォルダ名を変える)
+- 注入: `MixinScreen` の `init` の先頭 (初回だけ) から `NeoClientEvents#fireBeforeScreenInit`。ワールド選択画面のときだけ動き、それ以外の画面は instanceof だけ。jar の `worlds/` の一覧は最初の 1 回だけ見る
+- 写すのは描画のスレッドで、初めて画面を開いた時の 1 回だけ (大きなワールドを入れると、その時だけ画面が開くのが遅れる)
+- 配布ワールドとの違い: 配布ワールドは「取得」を押した時に通信して入れる。同梱ワールドは jar に入っているので通信せず、画面を開くだけで入る。どちらも `saves/` の新しいフォルダに入れ、既にあるフォルダは上書きしないので、同じフォルダ名なら先に入った方だけが残る
+- Forge 版: `ForgeClientInit` が `ScreenEvent.Init.Pre` から `BundledWorlds#beforeScreenInit` を呼ぶ。ただし Forge 版は設定を保存しない (P-22) ので、入れたことを覚えるのはゲームの起動中だけで、消したワールドは次の起動で入り直す
 
 ## 配布ワールド
 `neo.bundle.PresetWorldScreen`。ワールド選択画面の右上の「配布ワールド」から開き、使う人が「取得」を押した物だけを取得して `saves/` に入れます (起動時などに勝手に通信しない)。

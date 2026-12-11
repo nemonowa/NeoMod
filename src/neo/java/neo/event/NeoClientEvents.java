@@ -28,6 +28,7 @@ public final class NeoClientEvents {
 
     private static final List<Consumer<Minecraft>> END_CLIENT_TICK = new CopyOnWriteArrayList<>();
     private static final List<ScreenInit> AFTER_SCREEN_INIT = new CopyOnWriteArrayList<>();
+    private static final List<ScreenInit> BEFORE_SCREEN_INIT = new CopyOnWriteArrayList<>();
     private static final List<Runnable> END_EXTRACTION = new CopyOnWriteArrayList<>();
 
     public static void registerEndClientTick(Consumer<Minecraft> listener) {
@@ -36,6 +37,11 @@ public final class NeoClientEvents {
 
     public static void registerAfterScreenInit(ScreenInit listener) {
         AFTER_SCREEN_INIT.add(listener);
+    }
+
+    /** 画面を初めて初期化する直前 (ウィジェットを作る前。リサイズの作り直しでは呼ばない)。引数の幅・高さは初期化に使う値。 */
+    public static void registerBeforeScreenInit(ScreenInit listener) {
+        BEFORE_SCREEN_INIT.add(listener);
     }
 
     /** LevelExtractor#extract の末尾 (LevelExtractionEvents.END_EXTRACTION の代替)。 */
@@ -60,6 +66,16 @@ public final class NeoClientEvents {
                 l.accept(client);
             } catch (RuntimeException e) {
                 report("end client tick", l, e);
+            }
+        }
+    }
+
+    public static void fireBeforeScreenInit(Minecraft client, Screen screen, int w, int h) {
+        for (ScreenInit l : BEFORE_SCREEN_INIT) {
+            try {
+                l.afterInit(client, screen, w, h);
+            } catch (RuntimeException e) {
+                report("before screen init", l, e);
             }
         }
     }

@@ -21,7 +21,8 @@ import org.slf4j.LoggerFactory;
 public final class PresetWorlds {
     private static final Logger LOGGER = LoggerFactory.getLogger("neo");
     private static final String FILE = "/assets/neo/preset_worlds.json";
-    private static final Pattern SAFE_FOLDER = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._ -]{0,63}");
+    /** saves/ の中のフォルダ名として受け付ける名前 (同梱ワールドも同じ規則)。 */
+    static final Pattern SAFE_FOLDER = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._ -]{0,63}");
     private static final Pattern SHA256 = Pattern.compile("[0-9a-fA-F]{64}");
 
     public record Entry(String name, String folder, String url, String sha256) {}

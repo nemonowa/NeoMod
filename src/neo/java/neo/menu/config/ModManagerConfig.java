@@ -105,6 +105,9 @@ public class ModManagerConfig {
     /** 一度リソースパックの一覧へ足した同梱パックの ID (neo.bundle.BuiltinPackSelection)。外した後に足し直さないために覚える。options.txt の neo_builtin_packs_seen 行。 */
     @FileOnlyConfig
     public static final StringSetConfigOption BUILTIN_PACKS_SEEN = new StringSetConfigOption("builtin_packs_seen", new HashSet<>());
+    /** 一度 saves/ へ入れた同梱ワールドのフォルダ名 (neo.bundle.BundledWorlds)。消した後に入れ直さないために覚える。options.txt の neo_bundled_worlds_seen 行。 */
+    @FileOnlyConfig
+    public static final StringSetConfigOption BUNDLED_WORLDS_SEEN = new StringSetConfigOption("bundled_worlds_seen", new HashSet<>());
 
     public static OptionInstance<?>[] asOptions() {
         ArrayList<OptionInstance<?>> options = new ArrayList<>();

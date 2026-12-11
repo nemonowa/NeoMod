@@ -22,10 +22,12 @@ public final class NeoForgeMod {
 
     /** neo.compat.ForgeGate から (リフレクションで) 呼ばれる。 */
     public static void start() {
-        // 同梱パック (jar の resourcepacks/)。Fabric 版の MixinPackRepository の代わり。リソースパックの「最初から有効」は Forge 版には無い (選択画面で手で有効にする)
+        // 同梱パック (jar の resourcepacks/ と、常に有効な datapacks/)。Fabric 版の MixinPackRepository の代わり。リソースパックの「最初から有効」は Forge 版には無い (選択画面で手で有効にする)
+        // jar の根は、必ず入っている META-INF/mods.toml から辿る (resourcepacks/ が無い jar でも根を渡せるように)
         IModFileInfo own = ModList.getModFileById(MOD_ID);
-        Path packs = own != null ? own.getFile().findResource("resourcepacks") : null;
-        if (packs != null && packs.getParent() != null) BuiltinPacks.setRoot(packs.getParent());
+        Path toml = own != null ? own.getFile().findResource("META-INF", "mods.toml") : null;
+        Path root = toml != null && toml.getParent() != null ? toml.getParent().getParent() : null;
+        if (root != null) BuiltinPacks.setRoot(root);
         AddPackFindersEvent.BUS.addListener(event -> event.addRepositorySource(BuiltinPacks.source(event.getPackType())));
         if (FMLEnvironment.dist == Dist.CLIENT) {
             ForgeClientInit.run();

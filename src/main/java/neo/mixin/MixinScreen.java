@@ -18,6 +18,7 @@ import org.spongepowered.asm.mixin.Final;
 
 /**
  * ScreenEvents.AFTER_INIT の代替。ウィジェットが新しく作られた直後(初回 init と rebuildWidgets の末尾)にだけ発火する。
+ * 初回 init の先頭では、ウィジェットを作る前の処理 (NeoClientEvents#fireBeforeScreenInit) も呼ぶ。
  * リサイズ時は repositionElements → rebuildWidgets 経由で発火する。
  */
 @Mixin(Screen.class)
@@ -33,6 +34,9 @@ public abstract class MixinScreen implements ScreenInternals {
     @Inject(method = "init(II)V", at = @At("HEAD"), require = 1)
     private void neo$initHead(int w, int h, CallbackInfo ci) {
         neo$wasInitialized = this.initialized;
+        if (!neo$wasInitialized) {
+            NeoClientEvents.fireBeforeScreenInit(Minecraft.getInstance(), (Screen) (Object) this, w, h);
+        }
     }
 
     @Inject(method = "init(II)V", at = @At("RETURN"), require = 1)
