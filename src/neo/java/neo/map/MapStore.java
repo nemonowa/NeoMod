@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * 1 ワールド分の地図の保管庫。保存の規約 (NeoData) に従う:
@@ -91,7 +92,7 @@ final class MapStore implements AutoCloseable {
     private int nextId = ID_BASE;
     private final Map<String, Integer> index = new HashMap<>();
     private final Map<Integer, MapRef> loaded = new HashMap<>();
-    private boolean indexDirty;
+    private volatile boolean indexDirty;
     private boolean closed;
 
     MapStore(Path dataFolder, DataFixer fixer, HolderLookup.Provider registries) {
@@ -192,7 +193,7 @@ final class MapStore implements AutoCloseable {
         }
 
         storage.scheduleSave();
-        writeIndexIfDirty();
+        writeIndexIfDirty(true);
     }
 
     /** 保存が終わるまで待つ。 */
@@ -202,7 +203,7 @@ final class MapStore implements AutoCloseable {
         }
 
         storage.saveAndJoin();
-        writeIndexIfDirty();
+        writeIndexIfDirty(false);
     }
 
     @Override
@@ -211,7 +212,7 @@ final class MapStore implements AutoCloseable {
             return;
         }
 
-        writeIndexIfDirty();
+        writeIndexIfDirty(false);
         storage.close(); // 保存して閉じる
         closed = true;
         loaded.clear();
@@ -236,7 +237,8 @@ final class MapStore implements AutoCloseable {
         }
     }
 
-    private void writeIndexIfDirty() {
+    /** 索引が変わっていれば保存する。async なら書き込みのスレッドに任せ、そうでなければ書き終えるまで待つ。 */
+    private void writeIndexIfDirty(boolean async) {
         if (!indexDirty) {
             return;
         }
@@ -252,8 +254,14 @@ final class MapStore implements AutoCloseable {
         }
 
         root.put("maps", list);
-        if (NeoData.write(dataFolder, INDEX_PATH, root)) {
-            indexDirty = false;
+        indexDirty = false;
+        CompletableFuture<Boolean> result = NeoData.writeAsync(dataFolder, INDEX_PATH, root).whenComplete((ok, error) -> {
+            if (error != null || !Boolean.TRUE.equals(ok)) {
+                indexDirty = true; // 書けなかった: 次の保存でもう一度書く
+            }
+        });
+        if (!async) {
+            result.join();
         }
     }
 }

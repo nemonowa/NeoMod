@@ -53,6 +53,11 @@ public final class HeldMapView {
     /** 1 フレームにディスクから読む地図の枚数の上限 (通常 / 開いた直後)。描画のスレッドで読むので、動かしている間は少しずつ。 */
     private static final int LOAD_BUDGET = 1;
     private static final int LOAD_BUDGET_FIRST = 36;
+    /**
+     * 1 フレームに読む時間の上限 (ナノ秒)。開いた直後の 36 枚を 1 フレームで読むと、ディスクが遅いときに画面が止まるので、
+     * この時間を過ぎたら、そのフレームの読み込みはやめて、残りは次のフレームから少しずつ読む (P-24)。どのフレームでも 1 枚は読む。
+     */
+    private static final long LOAD_TIME_BUDGET_NANOS = 8_000_000L;
     /** この地図の目印として MapRenderState.texture に入れる名前 (テクスチャとしては使わない。見つけたら MixinMapRenderer が submitTiles で描く)。 */
     static final Identifier TEXTURE_ID = Identifier.fromNamespaceAndPath(NeoAssets.NAMESPACE, "map/held");
     private static final Identifier WHITE_ID = Identifier.fromNamespaceAndPath(NeoAssets.NAMESPACE, "map/white");
@@ -64,6 +69,8 @@ public final class HeldMapView {
 
     private static DynamicTexture white;
     private static int loadsLeft;
+    private static long loadDeadlineNanos;
+    private static boolean loadedThisFrame;
     /** いま画面に出ている窓。 */
     private static View displayed;
 
@@ -231,6 +238,8 @@ public final class HeldMapView {
 
         // 絵: 窓に重なる地図のテクスチャを並べる (中身が変わった地図だけ送り直す)
         loadsLeft = displayed == null ? LOAD_BUDGET_FIRST : LOAD_BUDGET;
+        loadDeadlineNanos = System.nanoTime() + LOAD_TIME_BUDGET_NANOS;
+        loadedThisFrame = false;
         MapTileTextures.beginFrame();
         collectTiles(store, dimensionKey, view);
         MapTileTextures.trim();
@@ -284,7 +293,12 @@ public final class HeldMapView {
         }
     }
 
-    /** 窓に重なる地図を TILES に並べる (読み込み済みの物と、1 フレームに loadsLeft 枚までディスクから読んだ物)。 */
+    /** このフレームで、まだディスクから地図を読んでよいか (枚数と時間の上限。最初の 1 枚は時間を問わない)。 */
+    private static boolean canLoad() {
+        return loadsLeft > 0 && (!loadedThisFrame || System.nanoTime() < loadDeadlineNanos);
+    }
+
+    /** 窓に重なる地図を TILES に並べる (読み込み済みの物と、1 フレームに loadsLeft 枚・LOAD_TIME_BUDGET_NANOS までディスクから読んだ物)。 */
     private static void collectTiles(MapStore store, ResourceKey<Level> dimensionKey, View view) {
         TILES.clear();
         int bpp = view.blocksPerPixel();
@@ -292,8 +306,9 @@ public final class HeldMapView {
         for (int cellX = cells.firstX(); cellX <= cells.lastX(); cellX++) {
             for (int cellZ = cells.firstZ(); cellZ <= cells.lastZ(); cellZ++) {
                 MapStore.MapRef tile = store.peek(dimensionKey, view.scale(), cellX, cellZ);
-                if (tile == null && loadsLeft > 0 && store.has(dimensionKey, view.scale(), cellX, cellZ)) {
+                if (tile == null && canLoad() && store.has(dimensionKey, view.scale(), cellX, cellZ)) {
                     loadsLeft--;
+                    loadedThisFrame = true;
                     tile = store.find(dimensionKey, view.scale(), cellX, cellZ);
                 }
 

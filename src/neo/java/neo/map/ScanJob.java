@@ -42,10 +42,12 @@ final class ScanJob {
     /** 同時に読み込みを待つ地点の数 (多いほど生成は速いが、メモリを使う)。 */
     private static final int WINDOW = 4;
     private static final int FLUSH_EVERY_STEPS = 10;
-    /** 作業中の升目の最大数 (これを超えると、古いものから地図ストアへ渡して手放す)。 */
-    private static final int MAX_CELLS = 1536;
-    /** 受け取る側が写しきれていない升目がこれを超えたら、新しい地点を始めない。 */
+    /** 作業中の升目の最大数 (これを超えると、古いものから地図ストアへ渡して手放す)。1 枚 16KB なので約 25MB (シングル・LAN のホスト)。 */
+    static final int MAX_CELLS = 1536;
+    /** 受け取る側が写しきれていない升目がこれを超えたら、新しい地点を始めない。1 枚 16KB なので約 48MB (シングル・LAN のホスト)。 */
     static final int MAX_PENDING_MERGES = 3000;
+    /** ワールドの端 (バニラのワールドの境界の最大 ±29,999,984 を含む値)。中心をこの内側に収め、地点の座標の int の桁あふれを防ぐ。 */
+    static final int WORLD_LIMIT = 30_000_000;
     /** 1 回の地図の更新で更新される列の割合の分母 (バニラの MapItem#update は、1 回に 16 列に 1 列だけ更新する)。 */
     private static final int UPDATE_CALLS = 16;
     /** 地点のチャンクの読み込みを要求する最大の回数 (失敗したときの再試行を含む)。 */
@@ -148,6 +150,9 @@ final class ScanJob {
     /** 地点ごとに保持するチャンクの半径 (チャンク)。 */
     final int footprint;
     final int total;
+    /** 作業中の升目・写しきれていない升目の上限 (動かす場所ごとに変える。マルチのサーバーでは小さくする)。 */
+    private final int maxCells;
+    private final int maxPendingMerges;
     private final int[] pointX;
     private final int[] pointZ;
 
@@ -167,8 +172,12 @@ final class ScanJob {
     final ConcurrentLinkedQueue<CellMerge> merges = new ConcurrentLinkedQueue<>();
     final AtomicInteger pendingMerges = new AtomicInteger();
 
-    ScanJob(MinecraftServer server, ServerLevel level, GameProfile profile, int spanBlocks, int centerX, int centerZ) {
+    ScanJob(MinecraftServer server, ServerLevel level, GameProfile profile, int spanBlocks, int centerX, int centerZ, int maxCells, int maxPendingMerges) {
         this.server = server;
+        this.maxCells = maxCells;
+        this.maxPendingMerges = maxPendingMerges;
+        centerX = Mth.clamp(centerX, -WORLD_LIMIT, WORLD_LIMIT);
+        centerZ = Mth.clamp(centerZ, -WORLD_LIMIT, WORLD_LIMIT);
         this.level = level;
         this.dimension = level.dimension();
         // 視点用の仮のプレイヤー (ワールドに追加しない)。バニラの地図の更新は持ち主を HashMap に入れ、hashCode が getId を呼ぶので、
@@ -210,7 +219,7 @@ final class ScanJob {
         this.work = new LinkedHashMap<>(256, 0.75F, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<CellKey, Cell> eldest) {
-                if (size() > MAX_CELLS) {
+                if (size() > ScanJob.this.maxCells) {
                     emit(eldest.getKey(), eldest.getValue());
                     return true;
                 }
@@ -255,7 +264,7 @@ final class ScanJob {
             }
 
             long deadline = System.nanoTime() + STEP_BUDGET_NANOS;
-            while (inFlight.size() < WINDOW && next < total && pendingMerges.get() < MAX_PENDING_MERGES) {
+            while (inFlight.size() < WINDOW && next < total && pendingMerges.get() < maxPendingMerges) {
                 request(next++);
             }
 

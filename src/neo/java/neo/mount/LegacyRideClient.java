@@ -1,5 +1,6 @@
 package neo.mount;
 
+import java.lang.ref.WeakReference;
 import neo.menu.config.ModManagerConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.server.MinecraftServer;
@@ -8,7 +9,8 @@ import net.minecraft.server.MinecraftServer;
 public final class LegacyRideClient {
     /** 入っているサーバーから届いた値と、それを送ってきた接続。別のサーバーへ入り直したら古い値は使わない (MOD の無いサーバーでは届かない)。 */
     private static volatile boolean serverValue;
-    private static volatile Object serverConnection;
+    /** 弱い参照で持つ (切断した後の古い接続とその ClientLevel を握り続けない)。 */
+    private static volatile WeakReference<Object> serverConnection = new WeakReference<>(null);
 
     private LegacyRideClient() {}
 
@@ -31,7 +33,7 @@ public final class LegacyRideClient {
     /** 受け取った接続そのものを覚える (参加の途中は Minecraft#getConnection がまだ無いことがあるため)。 */
     public static void onPayload(LegacyRidePayload payload, Object connection) {
         serverValue = payload.enabled();
-        serverConnection = connection;
+        serverConnection = new WeakReference<>(connection);
     }
 
     /** 自分がサーバー (シングル・LAN のホスト) なら設定、ほかのサーバーならそこから届いた値。ワールドの外では OFF。 */
@@ -41,6 +43,6 @@ public final class LegacyRideClient {
             return localValue;
         }
         Object connection = client.getConnection();
-        return connection != null && connection == serverConnection && serverValue;
+        return connection != null && connection == serverConnection.get() && serverValue;
     }
 }

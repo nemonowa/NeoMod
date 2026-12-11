@@ -325,10 +325,24 @@ final class PackFiles {
         INDEXES.clear();
     }
 
+    /** 一時ファイルに書いてから置き換える。原子的な移動ができない場所では普通に置き換え、失敗したら一時ファイルを残さない。 */
     private static void writeAtomic(Path file, String text) throws IOException {
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(tmp, text, StandardCharsets.UTF_8);
-        Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        try {
+            Files.writeString(tmp, text, StandardCharsets.UTF_8);
+            try {
+                Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                Files.move(tmp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            try {
+                Files.deleteIfExists(tmp);
+            } catch (IOException ignored) {
+                // 消せなくても次の保存で上書きする
+            }
+            throw e;
+        }
     }
 
     /** pack.mcmeta をゲームのコーデックで作る (この版のデータパックの版番号の範囲)。 */

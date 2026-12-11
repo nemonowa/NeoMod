@@ -14,7 +14,9 @@ import net.minecraft.util.Mth;
  *  - 押し始めてから 0.25 秒たつまではズームしない (単押し = 通常の右クリック操作では動かない。F5 の自由視点の長押しと同じ秒数)
  *  - 右クリックを離す・手に物を持つと倍率は 3 倍に戻る
  *  - 視野角は一気に切り替えず、バニラの望遠鏡と同じ方式でなめらかに寄る/戻る (下の FOV_SMOOTH_PER_TICK)
- * 設定 zoom (Mod Menu) が OFF の間は何もしない。Mixin 側 (neo.mixin.MixinCameraZoom / MixinMouseHandlerZoom) は
+ *  - 素手で右クリックを押し続けている間、バニラの「押しっぱなしの使用の繰り返し」(4 tick ごと) は止める
+ *    (押した瞬間の 1 回だけは通常どおり使う。ドア・レバー・音符ブロックなどを何度も操作しないように。{@link #allowUse})
+ * 設定 zoom (Mod Menu) が OFF の間は何もしない。Mixin 側 (neo.mixin.MixinCameraZoom / MixinMouseHandlerZoom / MixinMinecraftZoomUse) は
  * ここのメソッドを呼ぶだけ。
  */
 public final class ZoomState {
@@ -39,6 +41,8 @@ public final class ZoomState {
     /** 視野角に掛ける現在の係数 (1 = ズームなし、1/level = ズーム完了)。 */
     private static double factor = 1.0;
     private static long lastNanos;
+    /** 今の右クリックの押し下げで、すでに使用 (startUseItem) を 1 回通したか。離したら戻す。 */
+    private static boolean usedThisPress;
 
     private ZoomState() {}
 
@@ -50,8 +54,13 @@ public final class ZoomState {
 
         Minecraft client = Minecraft.getInstance();
         LocalPlayer player = client.player;
+        boolean keyDown = client.options.keyUse.isDown();
+        if (!keyDown) {
+            usedThisPress = false;
+        }
+
         boolean held = player != null && client.gui.screen() == null && player.getMainHandItem().isEmpty() && player.getOffhandItem().isEmpty()
-            && client.options.keyUse.isDown();
+            && keyDown;
         if (!held) {
             holdStartNanos = 0L;
             level = DEFAULT_LEVEL; // 離したら倍率を戻す
@@ -64,6 +73,35 @@ public final class ZoomState {
         }
 
         return now - holdStartNanos >= HOLD_DELAY_NANOS; // 単押しでは発火しない
+    }
+
+    /**
+     * バニラの使用 (Minecraft#startUseItem、handleKeybinds から) を通してよいか (neo.mixin.MixinMinecraftZoomUse)。
+     * 設定 ON・素手・右クリックを押している間は、押した瞬間の 1 回だけ通し、押しっぱなしの繰り返しは止める
+     * (ズームの長押しで、ドアなどを何度も操作しないように)。それ以外 (OFF・物を持っている・離している) は常に通す。
+     */
+    public static boolean allowUse() {
+        if (!ModManagerConfig.ZOOM.getValue()) {
+            return true;
+        }
+
+        Minecraft client = Minecraft.getInstance();
+        LocalPlayer player = client.player;
+        if (!client.options.keyUse.isDown()) {
+            usedThisPress = false; // 押して離すまでが 1 tick より短い単押し
+            return true;
+        }
+
+        if (player == null || !player.getMainHandItem().isEmpty() || !player.getOffhandItem().isEmpty()) {
+            return true;
+        }
+
+        if (usedThisPress) {
+            return false;
+        }
+
+        usedThisPress = true;
+        return true;
     }
 
     /**

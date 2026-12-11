@@ -44,6 +44,8 @@ public class SpawnerInfoClient {
    private static boolean subscribed;
    private static Object subscribedConnection;
    private static Integer nearestSelectedEntityId = null;
+   /** 前の tick のワールド (ClientLevel)。変わったら、溜めたデータを捨てる (エンティティの ID はワールドごとに使い回されるため)。 */
+   private static Object lastLevel;
 
    private static KeyMapping register(String name) {
       return NeoKeyMappings.register(new KeyMapping(name, Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), CATEGORY));
@@ -72,9 +74,11 @@ public class SpawnerInfoClient {
       });
       NeoClientEvents.registerEndClientTick(client -> {
          boolean master = isEnabled();
-         if (!master) {
+         if (!master || client.level != lastLevel) {
+            // OFF・権限が無い / 別のワールド・ディメンションへ移った (同じ ID の別のスポナーの情報を出さないように)
             clearState();
          }
+         lastLevel = client.level;
          updateSubscription(client);
 
          SpawnerGlowRenderer.onClientTick(client);

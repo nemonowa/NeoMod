@@ -56,6 +56,7 @@
     "MixinMapRenderer",
     "MixinMinecraft",
     "MixinMinecraftFreeLook",
+    "MixinMinecraftZoomUse",
     "MixinModelPartSkinLayer",
     "MixinMouseHandlerCinematic",
     "MixinMouseHandlerFreeLook",

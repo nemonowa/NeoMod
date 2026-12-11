@@ -1,5 +1,6 @@
 package neo.map;
 
+import java.lang.ref.WeakReference;
 import neo.menu.config.ModManagerConfig;
 import neo.util.PermissionGate;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -46,7 +47,8 @@ final class WideMapScan {
     /** マルチ: サーバーに頼んで動かしているもの (クライアントスレッドだけ)。 */
     private static Remote remote;
     /** 広域スキャンを受け付けると知らせてきた接続 (MOD を入れたサーバー)。別の接続になれば使えない。 */
-    private static volatile ClientPacketListener supportingConnection;
+    /** 使えるという合図を送ってきた接続。切断した後の古い接続 (とその ClientLevel) を握り続けないよう、弱い参照で持つ。 */
+    private static volatile WeakReference<ClientPacketListener> supportingConnection = new WeakReference<>(null);
     private static final ConcurrentLinkedQueue<ScanJob.CellMerge> received = new ConcurrentLinkedQueue<>();
 
     private static Result lastResult = Result.NONE;
@@ -110,7 +112,7 @@ final class WideMapScan {
         }
 
         ClientPacketListener connection = client.getConnection();
-        if (connection == null || connection != supportingConnection) {
+        if (connection == null || connection != supportingConnection.get()) {
             return "neo.map.scan.unavailable.server_mod"; // サーバーに NeoMod が無い (使えるという合図が来ていない)
         }
 
@@ -203,7 +205,8 @@ final class WideMapScan {
 
         ServerLevel level = server.getLevel(clientLevel.dimension());
         if (level != null) {
-            job = new ScanJob(server, level, player.getGameProfile(), spanBlocks, centerX, centerZ);
+            job = new ScanJob(server, level, player.getGameProfile(), spanBlocks, centerX, centerZ,
+                ScanJob.MAX_CELLS, ScanJob.MAX_PENDING_MERGES);
             jobStore = store;
         }
     }
@@ -245,7 +248,7 @@ final class WideMapScan {
 
     static void onStatus(WideScanStatusPayload payload, ClientPacketListener from) {
         if (payload.kind() == WideScanStatusPayload.HELLO) {
-            supportingConnection = from; // 受け取った接続そのもの (Minecraft#getConnection は参加の途中だとまだ無いことがある)
+            supportingConnection = new WeakReference<>(from); // 受け取った接続そのもの (Minecraft#getConnection は参加の途中だとまだ無いことがある)
             return;
         }
 

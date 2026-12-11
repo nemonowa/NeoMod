@@ -93,7 +93,7 @@ public final class CompatCheck {
 
     /** mods/NeoMods.log に、無効にしたことを書く (最新の起動 1 回分を上書き)。書けなくてもゲームは止めない。 */
     static void writeDisabledLog(String loader, String minecraftVersion) {
-        Path modsDir = Paths.get(System.getProperty("user.dir", "."), "mods");
+        Path modsDir = gameDir().resolve("mods");
         String timestamp = OffsetDateTime.now().truncatedTo(ChronoUnit.SECONDS).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
         String text = "[" + timestamp + "] [NeoMods] Disabled: this environment is not supported (loader: " + loader
             + ", Minecraft: " + (minecraftVersion == null ? "unknown" : minecraftVersion)
@@ -107,6 +107,36 @@ public final class CompatCheck {
             // ログが書けなくても、ゲームは止めない
             System.err.println("[NeoMods] Disabled (could not write mods/" + LOG_FILE_NAME + "): " + e);
         }
+    }
+
+    /**
+     * ゲームのフォルダ (.minecraft やランチャーのインスタンスのフォルダ)。ローダーに聞く (Fabric: FabricLoader#getGameDir、
+     * Forge: FMLPaths.GAMEDIR)。聞けないときだけ、作業フォルダ (user.dir) を使う (ランチャーによっては、作業フォルダがゲームのフォルダと違う)。
+     */
+    static Path gameDir() {
+        try {
+            Class<?> api = Class.forName("net.fabricmc.loader.api.FabricLoader");
+            Object loader = api.getMethod("getInstance").invoke(null);
+            Object dir = api.getMethod("getGameDir").invoke(loader);
+            if (dir instanceof Path) {
+                return (Path) dir;
+            }
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+            // Fabric ではない
+        }
+
+        try {
+            Class<?> paths = Class.forName("net.minecraftforge.fml.loading.FMLPaths");
+            Object gameDir = paths.getField("GAMEDIR").get(null);
+            Object dir = paths.getMethod("get").invoke(gameDir);
+            if (dir instanceof Path) {
+                return (Path) dir;
+            }
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+            // Forge ではない
+        }
+
+        return Paths.get(System.getProperty("user.dir", "."));
     }
 
     /** 本体のクラスを名前で読み込み、public な引数なしの static メソッドを呼ぶ (本体の例外は、そのまま投げ直す)。 */

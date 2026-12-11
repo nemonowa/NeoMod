@@ -67,39 +67,41 @@ public final class WorldInstaller {
 
     private static void download(URI uri, Path dest, String sha256, LongConsumer total, LongConsumer progress)
             throws IOException, InterruptedException {
-        HttpClient client = HttpClient.newBuilder()
-            .followRedirects(HttpClient.Redirect.NORMAL) // GitHub の Releases は別のホストへ転送する
-            .connectTimeout(Duration.ofSeconds(15))
-            .build();
-        HttpRequest request = HttpRequest.newBuilder(uri)
-            .timeout(Duration.ofMinutes(30))
-            .header("User-Agent", "NeoMods")
-            .GET().build();
-        HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-        try (InputStream body = response.body()) {
-            if (response.statusCode() != 200) throw new IOException("HTTP " + response.statusCode());
-            long declared = response.headers().firstValueAsLong("Content-Length").orElse(-1);
-            if (declared > MAX_DOWNLOAD_BYTES) throw new IOException("大きすぎる: " + declared);
-            if (declared > 0) total.accept(declared);
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            long count = 0;
-            try (DigestInputStream in = new DigestInputStream(body, digest); OutputStream out = Files.newOutputStream(dest)) {
-                byte[] buf = new byte[64 * 1024];
-                int n;
-                while ((n = in.read(buf)) != -1) {
-                    if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-                    count += n;
-                    if (count > MAX_DOWNLOAD_BYTES) throw new IOException("大きすぎる");
-                    out.write(buf, 0, n);
-                    progress.accept(count);
+        // ダウンロードのたびに作るので、終わったら閉じて接続とスレッドを残さない (HttpClient は Java 21 から閉じられる)
+        try (HttpClient client = HttpClient.newBuilder()
+                .followRedirects(HttpClient.Redirect.NORMAL) // GitHub の Releases は別のホストへ転送する
+                .connectTimeout(Duration.ofSeconds(15))
+                .build()) {
+            HttpRequest request = HttpRequest.newBuilder(uri)
+                .timeout(Duration.ofMinutes(30))
+                .header("User-Agent", "NeoMods")
+                .GET().build();
+            HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            try (InputStream body = response.body()) {
+                if (response.statusCode() != 200) throw new IOException("HTTP " + response.statusCode());
+                long declared = response.headers().firstValueAsLong("Content-Length").orElse(-1);
+                if (declared > MAX_DOWNLOAD_BYTES) throw new IOException("大きすぎる: " + declared);
+                if (declared > 0) total.accept(declared);
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                long count = 0;
+                try (DigestInputStream in = new DigestInputStream(body, digest); OutputStream out = Files.newOutputStream(dest)) {
+                    byte[] buf = new byte[64 * 1024];
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                        count += n;
+                        if (count > MAX_DOWNLOAD_BYTES) throw new IOException("大きすぎる");
+                        out.write(buf, 0, n);
+                        progress.accept(count);
+                    }
                 }
+                if (sha256 != null && !sha256.isBlank()) {
+                    String actual = HexFormat.of().formatHex(digest.digest());
+                    if (!actual.equalsIgnoreCase(sha256.trim())) throw new IOException("SHA-256 が一致しない");
+                }
+            } catch (NoSuchAlgorithmException e) {
+                throw new IOException(e);
             }
-            if (sha256 != null && !sha256.isBlank()) {
-                String actual = HexFormat.of().formatHex(digest.digest());
-                if (!actual.equalsIgnoreCase(sha256.trim())) throw new IOException("SHA-256 が一致しない");
-            }
-        } catch (NoSuchAlgorithmException e) {
-            throw new IOException(e);
         }
     }
 

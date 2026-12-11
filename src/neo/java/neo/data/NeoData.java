@@ -14,6 +14,9 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * この Mod が持つデータの保存規約 (共通規約)。
@@ -31,6 +34,15 @@ import java.nio.file.StandardCopyOption;
 public final class NeoData {
     public static final String NAMESPACE = "neo";
     private static final Logger LOGGER = LogUtils.getLogger();
+    /**
+     * 書き込み専用のスレッド (1 本)。ディスクへの書き込みでクライアントを止めないため (P-24)。
+     * 1 本なので、同じファイルへの書き込みは頼んだ順に行われる (古い内容が新しい内容を上書きしない)。
+     */
+    private static final ExecutorService WRITER = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "NeoMod-Data-Writer");
+        thread.setDaemon(true);
+        return thread;
+    });
 
     private NeoData() {}
 
@@ -65,6 +77,15 @@ public final class NeoData {
             LOGGER.warn("[NeoData] 移せませんでした: {} -> {}", from, to, e);
             return false;
         }
+    }
+
+    /**
+     * data を書き込み専用のスレッドで書く ({@link #write} と同じ書き方)。結果 (成功したら true) は戻り値で受け取る。
+     * data は頼んだ後に書き換えないこと (書き込みのスレッドが後で読む)。
+     * 同じファイルを、待つ書き込みと混ぜるときも、こちらを通して join する (頼んだ順を守るため)。
+     */
+    public static CompletableFuture<Boolean> writeAsync(Path dataFolder, String path, CompoundTag data) {
+        return CompletableFuture.supplyAsync(() -> write(dataFolder, path, data), WRITER);
     }
 
     /** data を書く (一時ファイルに書いてから置き換えるので、途中で落ちても壊れない)。成功したら true。終了時の保存フックと同じ一時ファイルを奪い合わないよう、直列にする。 */

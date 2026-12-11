@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import net.fabricmc.loader.api.FabricLoader;
 
 /** Fabric エントリから呼ばれる初期化処理。 */
 public final class NeoCore {
@@ -49,7 +50,8 @@ public final class NeoCore {
 
     /** mods/NeoMods.log に「最新の起動1回分」だけを上書きで書く (追記しないので肥大化しない)。 */
     private static void writeInitLog(String loaderName) {
-        Path modsDir = Path.of(System.getProperty("user.dir"), "mods");
+        // 作業フォルダ (user.dir) はランチャーによってはゲームのフォルダと違うので、ローダーに聞く (FabricPlatform#modsDir と同じ)
+        Path modsDir = FabricLoader.getInstance().getGameDir().resolve("mods");
         String timestamp = OffsetDateTime.now()
             .truncatedTo(ChronoUnit.SECONDS)
             .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);

@@ -20,7 +20,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 3D スキンレイヤー (帽子・上着・左右の袖・左右のズボンを立体にする)。設定 skin_layers (Mod Menu、既定 OFF)。
+ * 3D スキンレイヤー (帽子・上着・左右の袖・左右のズボンを立体にする)。設定 skin_layers (Mod Menu、既定 ON)。
  *
  * <p>仕組み: PlayerModel#setupAnim の最後 (= 描画の直前。26.3 は ModelFeatureRenderer が描く直前に setupAnim を呼ぶ) で、
  * 各レイヤーのパーツに「そのプレイヤーのスキンから作った立体メッシュ」を持たせる。ModelPart#render はメッシュを持つパーツを

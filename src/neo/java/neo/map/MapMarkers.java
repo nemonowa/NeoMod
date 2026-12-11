@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * 地図に自動で出す目印: 発見した構造物 (シングルのみ) と、見つけた旗 (バナー)。見つけた位置は記憶して保存する
@@ -53,6 +54,8 @@ final class MapMarkers {
     private static final int BANNER_RADIUS_CHUNKS = 8;
     /** 覚えておく旗の上限 (バニラの地図の装飾の上限 256 より大きく、メモリと保存の大きさを抑える)。 */
     private static final int MAX_BANNERS = 4096;
+    /** 覚えておく構造物の上限 (サーバーが送り続けても、メモリと保存の大きさが際限なく増えないようにする)。 */
+    private static final int MAX_STRUCTURES = 8192;
     /** 手持ちの地図で、装飾を「正立」に描く回転 (バニラは旗・目的地に 180° = 8 を使う)。 */
     static final int UPRIGHT = 8;
 
@@ -73,7 +76,7 @@ final class MapMarkers {
     private final Map<String, Banner> banners = new HashMap<>();
     /** チャンク → そこにある旗のキー (チャンクを調べ直したとき、無くなった旗を消すため)。 */
     private final Map<String, Map<Long, Set<String>>> bannersByChunk = new HashMap<>();
-    private boolean dirty;
+    private volatile boolean dirty;
     private int version;
     private boolean structureScanRunning;
 
@@ -203,6 +206,9 @@ final class MapMarkers {
 
     private void addStructures(String dimensionId, List<StructureMarkersPayload.Entry> found) {
         for (StructureMarkersPayload.Entry entry : found) {
+            if (structures.size() >= MAX_STRUCTURES) {
+                break;
+            }
             Structure structure = new Structure(dimensionId, entry.iconKey(), entry.x(), entry.z());
             if (structures.putIfAbsent(structure.key(), structure) == null) {
                 changed();
@@ -246,7 +252,17 @@ final class MapMarkers {
         version++;
     }
 
+    /** 変わっていれば保存し、書き終えるまで待つ (ワールドを離れるとき・終了時)。 */
     void saveIfDirty() {
+        save(false);
+    }
+
+    /** 変わっていれば、書き込みのスレッドで保存する (一定間隔の保存。クライアントを止めない。P-24)。 */
+    void saveIfDirtyAsync() {
+        save(true);
+    }
+
+    private void save(boolean async) {
         if (!dirty) {
             return;
         }
@@ -276,8 +292,14 @@ final class MapMarkers {
         CompoundTag data = new CompoundTag();
         data.put("structures", structureList);
         data.put("banners", bannerList);
-        if (NeoData.write(dataFolder, DATA_PATH, data)) {
-            dirty = false;
+        dirty = false;
+        CompletableFuture<Boolean> result = NeoData.writeAsync(dataFolder, DATA_PATH, data).whenComplete((ok, error) -> {
+            if (error != null || !Boolean.TRUE.equals(ok)) {
+                dirty = true; // 書けなかった: 次の保存でもう一度書く
+            }
+        });
+        if (!async) {
+            result.join();
         }
     }
 
@@ -288,7 +310,7 @@ final class MapMarkers {
         }
 
         ListTag structureList = data.getListOrEmpty("structures");
-        for (int i = 0; i < structureList.size(); i++) {
+        for (int i = 0; i < structureList.size() && structures.size() < MAX_STRUCTURES; i++) {
             CompoundTag tag = structureList.getCompoundOrEmpty(i);
             String dimension = tag.getStringOr("dimension", "");
             String icon = tag.getStringOr("icon", "");

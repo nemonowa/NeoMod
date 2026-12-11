@@ -2,10 +2,14 @@ libs/ について
 ==============
 build.bat は次の jar を classpath にして javac でコンパイルします。
 
-【同梱済み】
-  libs/minecraft/minecraft-26.3.jar      Minecraft 26.3 (非難読化, リマップ不要)
+【Minecraft 本体 (リポジトリには入っていません)】
+  .minecraft/versions/26.3/26.3.jar       ビルドが自動で classpath の先頭に置きます (ランチャーで 26.3 を一度起動すると揃う)
+  libs/minecraft/minecraft-26.3.jar      .minecraft が使えないときは、同じ jar をここに置く
+                                         Minecraft 26.3 (非難読化, リマップ不要)
                                          (Mojang 公式の無加工 jar。Fabric Loom 加工済みの jar は
                                           Fabric API の型を参照するため、コンパイルに Fabric API が要る。使わないこと)
+
+【同梱済み】
   src/main/java 内の org/jetbrains, org/jspecify, eu/pb4
                                          コンパイル専用スタブ (Eclipse用。jar には入りません)
 

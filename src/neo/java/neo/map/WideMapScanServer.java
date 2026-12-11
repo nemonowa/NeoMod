@@ -19,6 +19,12 @@ public final class WideMapScanServer {
     private static final int PROGRESS_INTERVAL_TICKS = 20;
     /** 受け付ける範囲の一辺の上限 (ブロック)。マップ画面で選べる最大より大きい。 */
     private static final int MAX_SPAN = 16384;
+    /**
+     * サーバーで動かすときの、作業中の升目 (約 8MB) と送り待ちの升目 (約 4MB) の上限。送るのは 1 tick に 4 枚 (毎秒 80 枚) なので、
+     * 送り待ちは 3 秒ぶんあれば足りる。シングル・LAN のホストより小さくして、サーバーのメモリを使いすぎない。
+     */
+    private static final int SERVER_MAX_CELLS = 512;
+    private static final int SERVER_MAX_PENDING_MERGES = 256;
 
     // サーバースレッドだけ
     private static ScanJob job;
@@ -57,7 +63,9 @@ public final class WideMapScanServer {
         }
 
         int span = Math.max(16, Math.min(MAX_SPAN, request.spanBlocks()));
-        job = new ScanJob(server, player.level(), player.getGameProfile(), span, request.centerX(), request.centerZ());
+        // 中心は ScanJob がワールドの端の内側に収める (送られてきた値をそのまま使うと、地点の座標が int の範囲を超えうる)
+        job = new ScanJob(server, player.level(), player.getGameProfile(), span, request.centerX(), request.centerZ(),
+            SERVER_MAX_CELLS, SERVER_MAX_PENDING_MERGES);
         ownerId = player.getUUID();
         ticks = 0;
     }

@@ -134,9 +134,10 @@ public final class WorldMapClient {
         tickPendingTeleport(client);
         if (++saveTimer >= SAVE_INTERVAL_TICKS) {
             saveTimer = 0;
+            // 一定間隔の保存は、どれもディスクへの書き込みを別のスレッドに任せる (クライアントを止めない。P-24)
             store.saveAsync();
-            markers.saveIfDirty();
-            pins.saveIfChanged();
+            markers.saveIfDirtyAsync();
+            pins.saveIfChangedAsync();
         }
 
         // 単押し = 手持ちの地図 / HOLD_MILLIS より長く押す = 押している間だけ全体地図

@@ -1,6 +1,7 @@
 package neo.tooltip;
 
 import neo.menu.config.ModManagerConfig;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.ToDoubleBiFunction;
@@ -61,18 +62,25 @@ public final class EnchantToolTipClient {
         of(EnchantEffects::luckOfTheSeaPercent, "luck_of_the_sea", "%.1f")
    );
 
-   /** ItemStack#getTooltipLines の戻り値に呼ばれる (neo.mixin.MixinItemStack)。設定 enchant_tooltip が OFF なら何もしない。 */
-   public static void appendLines(ItemStack stack, List<Component> lines) {
-      if (!ModManagerConfig.ENCHANT_TOOLTIP.getValue()) {
-         return;
+   /**
+    * ItemStack#getTooltipLines の戻り値を受け取り、効果の行を足した一覧を返す (neo.mixin.MixinItemStack)。
+    * 設定 enchant_tooltip が OFF なら、受け取った一覧をそのまま返す。
+    * 空の一覧 (ツールチップを隠す設定のアイテム。バニラは変更できない List.of() を返す) には何も足さない。
+    * 受け取った一覧は変更できないこともあるので、足すときは新しい一覧に写してから足す。
+    */
+   public static List<Component> appendLines(ItemStack stack, List<Component> lines) {
+      if (!ModManagerConfig.ENCHANT_TOOLTIP.getValue() || lines.isEmpty()) {
+         return lines;
       }
       EnchantLevels e = EnchantLevels.of(stack);
       if (e.isEmpty()) {
-         return;
+         return lines;
       }
+      List<Component> result = new ArrayList<>(lines);
       for (Line line : LINES) {
-         line.appendTo(lines, stack, e);
+         line.appendTo(result, stack, e);
       }
+      return result;
    }
 
    /** スタックに依存しない効果。 */

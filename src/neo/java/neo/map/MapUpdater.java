@@ -39,6 +39,12 @@ import java.util.Map;
  * 地点は世界に固定した格子 (間隔は WideMapScan と同じ) で、プレイヤーからの距離でリングに分け、近いリングから 1 リングずつ進める
  * (JourneyMap のように、内側は毎回・外側は少しずつ)。バニラの更新は 1 回で 16 列に 1 列だけなので、1 つの地図に連続 16 回かけて全列を更新する。
  * ロード済みのチャンクが無い地点は飛ばす。状態は保存しない (地図は MapStore がバニラ形式の .dat に保存する)。
+ *
+ * 更新は保管している地図には直接かけず、升目ごとの作業用の白紙の地図 ({@link Slot}) にかけて、色の付いたピクセルだけを写す
+ * (WideMapScan と同じ)。バニラの MapItem#update は、更新した人を地図データの持ち主の一覧 (MapItemSavedData の HoldingPlayer) に登録し、
+ * 外すのは地図をインベントリから出したとき (inventoryTick) だけなので、保管している地図に直接かけると、
+ * 古い LocalPlayer・仮のプレイヤーとその ClientLevel が、地図ごとにセッションの間ずっと残ってしまう。
+ * 作業用の地図は 1 つの升目の 16 回ぶん (全列) が終わったら捨てるので、登録も一緒に消える。
  */
 final class MapUpdater {
     private static final int UPDATES_PER_TICK = 4;
@@ -60,8 +66,49 @@ final class MapUpdater {
     /** 外側の更新の地点 (ブロック座標)。 */
     private record Point(int x, int z) {}
 
+    /**
+     * 1 つの升目の更新に使う作業用の白紙の地図。バニラの更新は、地図の持ち主ごとの回数 (HoldingPlayer の step) で
+     * 16 列に 1 列を選ぶので、全列を塗るには同じ作業用の地図に 16 回かける。終わったら (または別の升目へ移ったら) 捨てる。
+     */
+    private static final class Slot {
+        private int scale, cellX, cellZ;
+        private MapItemSavedData scratch;
+        private int callsDone;
+
+        boolean isActiveFor(Target target) {
+            return scratch != null && callsDone < FULL_PASS_CALLS
+                && scale == target.scale() && cellX == target.cellX() && cellZ == target.cellZ();
+        }
+
+        /** 作業中の升目の 16 回が終わっていなければ true。 */
+        boolean active() {
+            return scratch != null && callsDone < FULL_PASS_CALLS;
+        }
+
+        MapItemSavedData begin(ResourceKey<Level> dimension, Target target) {
+            if (!isActiveFor(target)) {
+                scale = target.scale();
+                cellX = target.cellX();
+                cellZ = target.cellZ();
+                scratch = ScanJob.freshData(dimension, scale, cellX, cellZ);
+                callsDone = 0;
+            }
+
+            return scratch;
+        }
+
+        void clear() {
+            scratch = null;
+            callsDone = 0;
+        }
+    }
+
+    private final Slot innerSlot = new Slot();
+    private final Slot outerSlot = new Slot();
+
     /** 色がまだ付いていない地図 (登録前)。 */
     private final Map<String, MapItemSavedData> pending = new HashMap<>();
+    /** 内側で次に取りかかる升目の番号 (対象の一覧の中の位置)。 */
     private int turn;
     /** 内側の残りの更新回数。0 = 塗り終えてきっかけ待ち。INNER_RECOMPUTE = 次の tick で数え直す。 */
     private int innerRemaining = INNER_RECOMPUTE;
@@ -91,6 +138,7 @@ final class MapUpdater {
     void reset() {
         pending.clear();
         turn = 0;
+        innerSlot.clear();
         trigger();
         clearOuter();
         viewerLevel = null;
@@ -104,6 +152,7 @@ final class MapUpdater {
         pointTargets = null;
         targetIndex = 0;
         callsDone = 0;
+        outerSlot.clear();
         lastTickNanos = 0;
         passCount = 0;
         resetPassStats();
@@ -160,14 +209,19 @@ final class MapUpdater {
                 // バニラの更新は 1 回で 16 列に 1 列なので、升目ごとに 16 回で全体を 1 度塗り終える
                 innerRemaining = targets.size() * FULL_PASS_CALLS;
             }
-            int updates = Math.min(Math.min(UPDATES_PER_TICK, targets.size()), innerRemaining);
-            for (int i = 0; i < updates; i++) {
-                Target target = targets.get(Math.floorMod(turn++, targets.size()));
-                update(level, player, store, dimension, target, 1);
-            }
-            innerRemaining -= updates;
             if (targets.isEmpty()) {
                 innerRemaining = 0;
+                innerSlot.clear();
+            } else {
+                // 作業中の升目がまだ範囲にあれば、16 回が終わるまでそれを続ける (歩いて一覧が変わっても、途中で捨てない)
+                Target target = activeTarget(innerSlot, targets);
+                if (target == null) {
+                    target = targets.get(Math.floorMod(turn++, targets.size()));
+                }
+
+                int calls = Math.min(Math.min(UPDATES_PER_TICK, innerRemaining), FULL_PASS_CALLS - callsDoneFor(innerSlot, target));
+                update(level, player, store, dimension, target, calls, innerSlot);
+                innerRemaining -= calls;
             }
         }
 
@@ -205,7 +259,7 @@ final class MapUpdater {
             Target target = pointTargets.get(targetIndex);
             int calls = Math.min(OUTER_CALLS_PER_CHECK, FULL_PASS_CALLS - callsDone);
             viewer.setPos(point.x(), player.getY(), point.z());
-            update(level, viewer, store, dimension, target, calls);
+            update(level, viewer, store, dimension, target, calls, outerSlot);
             worked = true;
             passCalls += calls;
             callsDone += calls;
@@ -319,8 +373,37 @@ final class MapUpdater {
         return false;
     }
 
-    /** 1 つの升目を、who の位置から calls 回更新する (内側は本物のプレイヤーで 1 回、外側は仮のプレイヤーで連続の回数)。 */
-    private void update(ClientLevel level, Player who, MapStore store, ResourceKey<Level> dimension, Target target, int calls) {
+    /** 作業中の升目が一覧にあれば、その一覧の要素を返す。無ければ null。 */
+    private static Target activeTarget(Slot slot, List<Target> targets) {
+        if (!slot.active()) {
+            return null;
+        }
+
+        for (Target target : targets) {
+            if (slot.isActiveFor(target)) {
+                return target;
+            }
+        }
+
+        return null;
+    }
+
+    private static int callsDoneFor(Slot slot, Target target) {
+        return slot.isActiveFor(target) ? slot.callsDone : 0;
+    }
+
+    /**
+     * 1 つの升目を、who の位置から calls 回更新する (内側は本物のプレイヤー、外側は仮のプレイヤー)。
+     * 更新は作業用の地図 (slot) にかけ、色の付いたピクセルだけを保管している地図へ写す (クラスの説明を参照)。
+     */
+    private void update(ClientLevel level, Player who, MapStore store, ResourceKey<Level> dimension, Target target, int calls, Slot slot) {
+        MapItemSavedData scratch = slot.begin(dimension, target);
+        MapItem mapItem = (MapItem) Items.FILLED_MAP;
+        for (int i = 0; i < calls; i++) {
+            mapItem.update(level, who, scratch);
+        }
+
+        slot.callsDone += calls;
         MapStore.MapRef ref = store.find(dimension, target.scale(), target.cellX(), target.cellZ());
         MapItemSavedData data;
         String key = null;
@@ -335,17 +418,36 @@ final class MapUpdater {
             data = pending.computeIfAbsent(key, k -> ScanJob.freshData(dimension, target.scale(), target.cellX(), target.cellZ()));
         }
 
-        MapItem mapItem = (MapItem) Items.FILLED_MAP;
-        for (int i = 0; i < calls; i++) {
-            mapItem.update(level, who, data);
+        boolean changed = copyColors(scratch, data);
+        if (slot.callsDone >= FULL_PASS_CALLS) {
+            slot.clear(); // 全列を塗り終えた: 作業用の地図を捨てる (持ち主の登録も一緒に消える)
         }
 
         if (ref != null) {
-            ref.refresh();
+            if (changed) {
+                data.setDirty();
+                ref.refresh();
+            }
         } else if (!isBlank(data)) {
             store.adopt(dimension, target.cellX(), target.cellZ(), data);
             pending.remove(key);
         }
+    }
+
+    /** 作業用の地図の、色が付いているピクセルだけを写す (WideMapScan の写しと同じ)。何か変わったら true。 */
+    private static boolean copyColors(MapItemSavedData from, MapItemSavedData to) {
+        byte[] source = from.colors;
+        byte[] target = to.colors;
+        boolean changed = false;
+        for (int i = 0; i < source.length; i++) {
+            byte color = source[i];
+            if (color != 0 && target[i] != color) {
+                target[i] = color;
+                changed = true;
+            }
+        }
+
+        return changed;
     }
 
     private static boolean isBlank(MapItemSavedData data) {

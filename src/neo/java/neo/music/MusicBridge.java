@@ -81,14 +81,23 @@ public final class MusicBridge {
         if (server != null) {
             return true;
         }
+        ServerSocket socket = null;
         try {
-            ServerSocket socket = new ServerSocket();
-            socket.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 16);
+            socket = new ServerSocket();
+            // URL と Host の確かめは 127.0.0.1 で書くので、IPv6 優先の設定でも ::1 にならないよう IPv4 の 127.0.0.1 を直に指す
+            socket.bind(new InetSocketAddress(InetAddress.getByAddress(new byte[] {127, 0, 0, 1}), 0), 16);
             byte[] bytes = new byte[16];
             new SecureRandom().nextBytes(bytes);
             token = HexFormat.of().formatHex(bytes);
             server = socket;
         } catch (IOException e) {
+            if (socket != null) {
+                try {
+                    socket.close();
+                } catch (IOException ignored) {
+                    // 待ち受けを始められなかったので、閉じられなくても困らない
+                }
+            }
             return false;
         }
         ServerSocket started = server;
