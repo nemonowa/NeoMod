@@ -1,5 +1,6 @@
 bin/
 .classpath
 claude.md
+.claude/
 admin/
 libs/forge/
