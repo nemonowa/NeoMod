@@ -41,7 +41,8 @@ public final class BuiltinPacks {
     private static final String REQUIRED_ROOT = "datapacks";
     /** 「最初から有効・外せる」の印。データパックは新しいワールドでこれが true の物だけ自動で有効になる。 */
     private static final PackSource SOURCE = PackSource.create(
-        name -> Component.translatable("neo.pack.source", name), true);
+        // 専用サーバーには Mod の翻訳が無いので、無い時も名前が出るよう訳文と同じ形を控えに持つ
+        name -> Component.translatableWithFallback("neo.pack.source", "%s (NeoMods)", name), true);
 
     private static volatile List<Bundled> packDirs;
     private static volatile Path rootOverride;
